@@ -125,18 +125,33 @@ def intended_output(job: MediaJob, output_format: str = "webp") -> Path:
         ext = ".avif" if output_format == "avif" else ".webp"
     else:
         ext = ".mp4"
+    # An input already carrying the output extension in another case
+    # (IMG_0001.MP4) targets its own name. with_suffix would give a Path
+    # that compares unequal to the source yet, on case-insensitive APFS,
+    # *is* the source: exists() then reports the name taken and every such
+    # file was renamed to a GUID-suffixed alternative.
+    if job.path.suffix.lower() == ext:
+        return job.path
     return job.path.with_suffix(ext)
 
 
 def unique_output_path(preferred: Path, unavailable=()) -> Path:
-    """Return an unused GUID-suffixed alternative without overwriting."""
-    blocked = set(unavailable)
-    if preferred not in blocked and not preferred.exists():
+    """Return an unused GUID-suffixed alternative without overwriting.
+
+    Names in `unavailable` are compared case-folded, as the default
+    case-insensitive APFS compares them: A.webp blocks a.webp.
+    """
+    blocked = {str(path).casefold() for path in unavailable}
+
+    def free(candidate: Path) -> bool:
+        return str(candidate).casefold() not in blocked and not candidate.exists()
+
+    if free(preferred):
         return preferred
     while True:
         token = uuid.uuid4().hex[:8]
         candidate = preferred.with_name(f"{preferred.stem}.{token}{preferred.suffix}")
-        if candidate not in blocked and not candidate.exists():
+        if free(candidate):
             return candidate
 
 
@@ -641,6 +656,12 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
 
     disposed = ""
     keep_source = opts.keep_originals or salvaged_source
+    if salvaged_source and final == src:
+        # A repair of an MP4 targets the MP4's own name, which is only moved
+        # aside up front for --keep-originals. A salvage is only known now,
+        # and it promises to keep the damaged original, so installing over
+        # src here would destroy the one copy that was never sent to Trash.
+        final = unique_output_path(src.with_name(src.stem + ".repaired.mp4"))
     if not keep_source and opts.dispose is not None:
         try:
             transaction = ReplacementTransaction.prepare(
@@ -662,8 +683,8 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
         except (OSError, TransactionError) as exc:
             tmp.unlink(missing_ok=True)
             return Outcome(
-            FAILED, src, f"transaction failed; original recovered: {exc}",
-            reason="transaction failed; original recovered",
+            FAILED, src, f"transaction failed, original kept: {exc}",
+            reason="transaction failed; original kept",
         )
     else:
         os.replace(tmp, final)

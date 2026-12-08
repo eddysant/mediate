@@ -137,6 +137,7 @@ Trash by default — the file's own volume's `.Trashes`, so a video on an
 external drive is a rename rather than a full copy.
 
 - `--graveyard DIR` — move originals to DIR, mirroring the folder structure.
+  DIR may sit inside the library: mediate never converts or renames what is in it.
 - `--hard-delete` — permanently delete them.
 
 ### Exit codes

@@ -95,6 +95,36 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(self.scan(), {"safe/img.jpg": "photo"})
 
 
+class GraveyardExclusionTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def touch(self, rel: str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        return path
+
+    def test_a_graveyard_inside_the_library_is_not_scanned(self):
+        # Its contents are backups of originals: scanned as library media,
+        # they were converted and disposed of on the next run.
+        self.touch("photo.jpg")
+        self.touch("originals/old.jpg")
+        self.touch("originals/sub/older.mov")
+        found = {
+            job.path.relative_to(self.root).as_posix()
+            for job in iter_media(self.root, exclude=[self.root / "originals"])
+        }
+        self.assertEqual(found, {"photo.jpg"})
+
+    def test_an_excluded_path_given_relative_or_unresolved_still_matches(self):
+        self.touch("originals/old.jpg")
+        indirect = self.root / "originals" / ".." / "originals"
+        self.assertEqual(list(iter_media(self.root, exclude=[indirect])), [])
+
+
 class LivePhotoTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

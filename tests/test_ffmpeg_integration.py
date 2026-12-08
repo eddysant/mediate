@@ -192,6 +192,36 @@ class FFmpegIntegrationTests(unittest.TestCase):
         self.assertTrue(output.exists())
         self.assertEqual(check_video_integrity(output), {"ok": True, "reason": "ok"})
 
+    def test_a_salvaged_mp4_never_overwrites_its_damaged_original(self):
+        # A .mp4 targets its own name. A salvage promises to keep the damaged
+        # original, and used to install over it instead -- with no copy in
+        # the Trash, since a kept source is never disposed of. FFmpeg only
+        # reports truncation for some containers, so the damaged file is
+        # Matroska data under an .mp4 name, as mislabelled downloads are.
+        self.require_encoders("libvpx", "libopus")
+        source = self.root / "truncated.mp4"
+        self.ffmpeg(
+            "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=12:duration=8",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=8",
+            "-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", source,
+        )
+        data = source.read_bytes()
+        damaged = data[: int(len(data) * 0.55)]
+        source.write_bytes(damaged)
+        outcome = process_job(
+            MediaJob(source, "mp4"),
+            Options(
+                dispose=DisposalPolicy(HARD, self.root),
+                transaction_root=self.root,
+            ),
+        )
+        self.assertEqual(outcome.status, REPAIRED, outcome.detail)
+        self.assertIn("damaged original kept", outcome.detail)
+        self.assertEqual(source.read_bytes(), damaged)
+        output = self.root / "truncated.repaired.mp4"
+        self.assertTrue(output.exists(), sorted(p.name for p in self.root.iterdir()))
+        self.assertEqual(check_video_integrity(output), {"ok": True, "reason": "ok"})
+
     def test_odd_width_webm_is_padded_and_validates_end_to_end(self):
         self.require_encoders("libvpx")
         source = self.root / "odd-width.webm"

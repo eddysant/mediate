@@ -7,8 +7,10 @@ hard-deleted, that quality is gone forever.
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Tuple
@@ -32,9 +34,29 @@ def _move(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.rename(src, dest)
-    except OSError:
-        # Cross-volume: copy + unlink.
-        shutil.move(str(src), str(dest))
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    # Across volumes a move is a copy, which can be interrupted. Copying
+    # straight to dest (as shutil.move does) left a truncated file wearing
+    # the original's name in the graveyard or Trash, and recovery then
+    # disposed of the real original beside it as "name 2". The copy is made
+    # under a hidden name, synced, and only then given the real one; the
+    # source is unlinked last, so a crash at any point leaves it intact.
+    staged = dest.with_name(f".{dest.name}.mediate-copy-{uuid.uuid4().hex[:8]}")
+    try:
+        shutil.copy2(src, staged)
+        with staged.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(staged, dest)
+    except BaseException:
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    src.unlink()
 
 
 def _same_volume(a: Path, b: Path) -> bool:

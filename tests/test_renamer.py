@@ -397,6 +397,23 @@ class FolderRenameTests(unittest.TestCase):
         )
 
 
+class GraveyardRenameTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_neither_the_graveyard_nor_its_contents_are_renamed(self):
+        graveyard = self.root / "old_originals"
+        (graveyard / "trip_photos").mkdir(parents=True)
+        (graveyard / "trip_photos" / "beach_day.jpg").write_bytes(b"x")
+        (self.root / "beach_day.jpg").write_bytes(b"x")
+        files = plan_renames(self.root, exclude=[graveyard])
+        self.assertEqual([p.src for p in files], [self.root / "beach_day.jpg"])
+        folders = plan_folder_renames(self.root, exclude=[graveyard])
+        self.assertEqual(folders, [])
+
+
 class ManifestDurabilityTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

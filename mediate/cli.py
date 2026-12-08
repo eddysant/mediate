@@ -159,10 +159,18 @@ def _filter_known_not_smaller(jobs, opts):
     from .converters import size_guard_settings
     from .probe import known_not_smaller
 
-    remaining = [
-        job for job in jobs
-        if not known_not_smaller(job.path, size_guard_settings(job.kind, opts))
-    ]
+    def known(job) -> bool:
+        # The verdict is recorded under the kind process_job converted as,
+        # and a .gif only turns out to be a static photo inside classify_job.
+        # Checking the scan kind alone never matched a static GIF's verdict,
+        # so every such file was re-encoded on every run to be discarded.
+        kinds = ("gif", "photo") if job.kind == "gif" else (job.kind,)
+        return any(
+            known_not_smaller(job.path, size_guard_settings(kind, opts))
+            for kind in kinds
+        )
+
+    remaining = [job for job in jobs if not known(job)]
     return remaining, len(jobs) - len(remaining)
 
 
@@ -537,6 +545,15 @@ def run_rename_shortcuts(root: Path, args: argparse.Namespace) -> Optional[int]:
     return None
 
 
+def _excluded_dirs(args: argparse.Namespace) -> list:
+    """Directories no walk may treat as library content: the graveyard.
+
+    A --graveyard inside the library holds backups of originals. Scanned as
+    media, they were converted and disposed of on the next run.
+    """
+    return [args.graveyard.expanduser()] if args.graveyard else []
+
+
 def build_options(root: Path, args: argparse.Namespace):
     """Resolve the disposal policy into Options, or return an exit code."""
     mode = HARD if args.hard_delete else GRAVEYARD if args.graveyard else TRASH
@@ -558,6 +575,10 @@ def build_options(root: Path, args: argparse.Namespace):
         dispose_label=dispose_label,
         transaction_root=root,
     ), dispose_label
+
+
+def _claim_key(path: Path) -> str:
+    return str(path).casefold()
 
 
 def plan_jobs(jobs, output_format: str, convert_live_photos: bool):
@@ -593,10 +614,14 @@ def plan_jobs(jobs, output_format: str, convert_live_photos: bool):
         # path, so computing it with the wrong extension would write (say)
         # AVIF bytes into a .webp name and stop real collisions being claimed.
         out = intended_output(job, output_format=output_format)
-        if out != job.path and (out in claimed or out.exists()):
-            out = unique_output_path(out, claimed)
+        # Claims are compared case-folded: on the default case-insensitive
+        # APFS, A.png -> A.webp and a.jpg -> a.webp are one file, though the
+        # two Paths compare unequal. (On a case-sensitive volume this only
+        # costs a needlessly distinct name, never an overwrite.)
+        if out != job.path and (_claim_key(out) in claimed or out.exists()):
+            out = unique_output_path(out, claimed.values())
             job = replace(job, output=out)
-        claimed[out] = job.path
+        claimed[_claim_key(out)] = out
         runnable.append(job)
     return runnable, planned_skips
 
@@ -734,7 +759,7 @@ def main(argv=None) -> int:
     from .probecache import load_probe_cache, save_probe_cache
 
     load_probe_cache()
-    recognized = list(iter_media(root))
+    recognized = list(iter_media(root, exclude=_excluded_dirs(args)))
     recognized, previously_converted = _filter_completed_conversions(
         recognized, completed_conversion_output
     )
@@ -902,8 +927,11 @@ def run_rename_phase(root: Path, args: argparse.Namespace) -> int:
     from .renamer import apply_renames, plan_folder_renames, plan_renames, record_batch, write_plan
 
     dry_run = args.dry_run
-    plans = plan_renames(root, date_prefix=args.date_prefix)
-    folder_plans = plan_folder_renames(root) if args.rename_folders else []
+    excluded = _excluded_dirs(args)
+    plans = plan_renames(root, date_prefix=args.date_prefix, exclude=excluded)
+    folder_plans = (
+        plan_folder_renames(root, exclude=excluded) if args.rename_folders else []
+    )
     if args.plan_file:
         # Files before folders: the same order apply uses, so an edited plan
         # replayed via --apply-plan keeps paths valid.

@@ -113,6 +113,59 @@ class ReplacementTransactionTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertFalse(transaction.directory.exists())
 
+    def test_a_failure_after_staging_restores_the_original_before_reporting(self):
+        # The caller reports "original kept". A failure after the original
+        # was staged used to leave it in the hidden transaction directory --
+        # and, past the install, let the next run's recovery dispose of it.
+        for failing in ("install", "timestamps", "manifest"):
+            with self.subTest(failing=failing):
+                for child in self.root.iterdir():
+                    shutil.rmtree(child) if child.is_dir() else child.unlink()
+                transaction, source, final, output = self.prepare()
+                boom = OSError(f"simulated {failing} failure")
+                if failing == "install":
+                    real_replace = __import__("os").replace
+
+                    def replace(src, dst, _real=real_replace):
+                        if Path(src) == transaction.temporary:
+                            raise boom
+                        return _real(src, dst)
+
+                    context = patch("mediate.transaction.os.replace", side_effect=replace)
+                elif failing == "timestamps":
+                    context = patch.object(
+                        ReplacementTransaction, "_apply_timestamps", side_effect=boom
+                    )
+                else:
+                    real_save = ReplacementTransaction._save
+
+                    def save(self_, state, _real=real_save):
+                        if state == "output_installed":
+                            raise boom
+                        return _real(self_, state)
+
+                    context = patch.object(ReplacementTransaction, "_save", save)
+                with context, self.assertRaisesRegex(TransactionError, "restored"):
+                    transaction.commit()
+                self.assertEqual(source.read_bytes(), b"original")
+                self.assertFalse(final.exists())
+                self.assertFalse(output.exists())
+                self.assertFalse(transaction.directory.exists())
+                self.assertEqual(recover_transactions(self.root).completed, 0)
+
+    def test_bookkeeping_failure_after_disposal_still_reports_success(self):
+        # Once the original is disposed of, rolling back would delete the
+        # only remaining copy (the output), so a cleanup failure is left for
+        # recovery rather than reported as a failed conversion.
+        transaction, source, final, _output = self.prepare()
+        with patch.object(
+            ReplacementTransaction, "_dispose_sidecars", side_effect=OSError("disk full")
+        ):
+            description = transaction.commit()
+        self.assertIn("original deleted", description)
+        self.assertEqual(final.read_bytes(), b"validated-output")
+        self.assertFalse(source.exists())
+
     def test_source_replacement_after_prepare_is_never_staged(self):
         transaction, source, final, output = self.prepare()
         source.unlink()

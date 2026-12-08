@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Iterable
 
 from .scanner import MediaJob
+
+log = logging.getLogger("mediate")
 
 
 def _now() -> str:
@@ -24,6 +27,7 @@ class RunJournal:
         self.enabled = enabled
         self._lock = threading.Lock()
         self._last_write = 0.0
+        self._write_failed = False
         self._data = self._load()
 
     def _load(self) -> dict:
@@ -51,8 +55,22 @@ class RunJournal:
             return
         self._data["updated_at"] = _now()
         tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(self._data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, self.path)
+        # The journal only explains and reorders runs; it is never what makes
+        # a conversion safe. A write that fails (full disk, read-only root)
+        # used to escape from the worker *after* the job had committed, so a
+        # file whose original was already disposed of was reported FAILED.
+        try:
+            tmp.write_text(json.dumps(self._data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            if not self._write_failed:
+                log.warning("could not update the run journal %s: %s", self.path, exc)
+                self._write_failed = True
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
         self._last_write = now
 
     def prepare(self, jobs: Iterable[MediaJob]) -> tuple[list[MediaJob], int]:

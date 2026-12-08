@@ -6,7 +6,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .exiftool import exiftool_available, run_exiftool
 from .probe import webp_animation_info
@@ -55,14 +55,28 @@ class MediaJob:
     output: Optional[Path] = None
 
 
-def iter_media(root: Path) -> Iterator[MediaJob]:
+def is_excluded(directory: Path, exclude: "frozenset[Path]") -> bool:
+    """Whether a directory is one the walk was told to leave alone.
+
+    Used for a --graveyard inside the library: the originals parked there
+    are backups, and treating them as library media converted and disposed
+    of them on the next run (deleted them, under --hard-delete).
+    """
+    return bool(exclude) and directory.resolve() in exclude
+
+
+def iter_media(root: Path, exclude: Iterable[Path] = ()) -> Iterator[MediaJob]:
     """Yield media files under root, skipping hidden files/dirs, macOS bundle
-    packages, and already-standardized formats. Static WebPs are skipped;
-    animated WebPs are yielded for FFmpeg 9 conversion."""
+    packages, excluded directories, and already-standardized formats. Static
+    WebPs are skipped; animated WebPs are yielded for FFmpeg 9 conversion."""
+    excluded = frozenset(path.resolve() for path in exclude)
     for dirpath, dirnames, filenames in os.walk(root):
         kept = []
         for d in sorted(dirnames):
             if d.startswith("."):
+                continue
+            if is_excluded(Path(dirpath) / d, excluded):
+                log.debug("[skip] %s: graveyard, not traversed", Path(dirpath) / d)
                 continue
             if Path(d).suffix.lower() in BUNDLE_EXTS:
                 log.warning("[skip] %s: application bundle, not traversed", Path(dirpath) / d)

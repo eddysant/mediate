@@ -481,6 +481,24 @@ class ScanCompletionTests(unittest.TestCase):
             photo.write_bytes(b"edited since, and a different size")
             self.assertFalse(probe.known_not_smaller(photo, "webp/default"))
 
+    def test_a_static_gif_known_not_to_shrink_is_filtered_before_encoding(self):
+        # process_job records the verdict as a photo, because a static GIF
+        # only becomes one in classify_job; the filter looked it up as a gif
+        # and never matched, so it was re-encoded every run to be discarded.
+        from unittest.mock import patch
+        from mediate import probe
+        from mediate.cli import _filter_known_not_smaller
+        from mediate.converters import Options, size_guard_settings
+        from mediate.scanner import MediaJob
+
+        opts = Options(only_if_smaller=True)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(probecache._cache, {}, clear=True):
+            still = Path(tmp) / "still.gif"
+            still.write_bytes(b"GIF89a")
+            probe.mark_not_smaller(still, size_guard_settings("photo", opts))
+            remaining, count = _filter_known_not_smaller([MediaJob(still, "gif")], opts)
+        self.assertEqual((remaining, count), ([], 1))
+
     def test_completed_mp4s_do_not_return_as_candidates(self):
         from mediate.cli import _filter_standardized_mp4
         from mediate.scanner import MediaJob

@@ -273,8 +273,39 @@ class ReplacementTransaction:
             raise TransactionError(f"output appeared during conversion: {self.final.name}")
         os.replace(self.source, self.backup)
         _fsync_directory(self.source.parent)
+        # From here until the original is disposed of, every failure the
+        # process survives is rolled back before it is reported. Callers tell
+        # the user the original was kept; leaving it staged in the hidden
+        # transaction directory made that untrue until the next run, and a
+        # failure after the install let that next run dispose of it. (A
+        # crash, which nothing here can catch, is what recovery is for.)
+        try:
+            description = self._install_and_dispose(checkpoint)
+        except (OSError, TransactionError) as exc:
+            try:
+                self._rollback()
+            except OSError as rollback_error:
+                raise TransactionError(
+                    f"{exc}; rollback also failed ({rollback_error}), so the "
+                    f"original is staged at {self.backup} and the next run "
+                    "will restore it"
+                ) from exc
+            if isinstance(exc, TransactionError):
+                raise
+            raise TransactionError(f"{exc}; original restored") from exc
+        # The original is gone now, so a failure in the bookkeeping below
+        # must not be reported as a failed conversion: the output is
+        # installed, and recovery finishes whatever is left on the next run.
+        try:
+            self._save("original_disposed")
+            sidecars = self._dispose_sidecars()
+            self._cleanup()
+        except OSError:
+            sidecars = "; transaction cleanup left for the next run"
+        return description + sidecars
+
+    def _install_and_dispose(self, checkpoint: Callable[[str], None]) -> str:
         if not _matches(self.backup, self.data["source_identity"]):
-            self._rollback()
             raise TransactionError("staged source identity did not match the validated input")
         self._save("source_staged")
         checkpoint("source_staged")
@@ -287,17 +318,11 @@ class ReplacementTransaction:
             # Reachable only for a transaction loaded from a manifest that
             # recorded no policy. Restoring the original is the safe answer;
             # deleting it because we forgot where it should go is not.
-            self._rollback()
             raise TransactionError("transaction has no disposal policy; original restored")
         try:
-            description = self.disposer(self.backup, self.source)
+            return self.disposer(self.backup, self.source)
         except OSError as exc:
-            self._rollback()
             raise TransactionError(f"could not dispose of original: {exc}") from exc
-        self._save("original_disposed")
-        sidecars = self._dispose_sidecars()
-        self._cleanup()
-        return description + sidecars
 
 
 @dataclass

@@ -250,6 +250,29 @@ class JournalTests(unittest.TestCase):
         self.assertIn("updated_at", self.state())
 
 
+class JournalWriteFailureTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_a_journal_that_cannot_be_written_does_not_fail_the_job(self):
+        # The final mark runs after the job has committed: raising there
+        # reported a finished conversion (original already disposed) FAILED.
+        source = self.root / "clip.mov"
+        source.write_bytes(b"x")
+        job = MediaJob(source, "video")
+        journal = RunJournal(self.root)
+        with patch("mediate.journal.os.replace", side_effect=OSError("disk full")):
+            journal.prepare([job])
+            journal.mark(job, "converted", "done")
+            journal.mark(job, "failed", "forced write")
+            journal.finish(interrupted=False)
+        self.assertEqual(
+            [p.name for p in self.root.iterdir() if p.name.endswith(".tmp")], []
+        )
+
+
 class CancellationTests(unittest.TestCase):
     def tearDown(self):
         CANCELLATION.reset()

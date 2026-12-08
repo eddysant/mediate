@@ -190,6 +190,39 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   (`TRACK_DURATION_FLOOR`). The understated-container rescue ran through the
   file-level floor, so a track failing the 0.25s check by 0.5s was rejected
   and then silently readmitted. Both callers now pass the floor explicitly.
+- **Every failure after the original is staged is rolled back before it
+  is reported** (`commit`/`_install_and_dispose`): only a failed disposer
+  used to roll back. A failed install, timestamp or manifest write left the
+  original hidden in `.mediate-txn-*` while the user was told "original
+  kept" — and past the install, the next run's recovery disposed of it.
+  After disposal the opposite rule holds: rolling back would delete the
+  only remaining copy, so bookkeeping failures there are left to recovery.
+  Crash-simulating tests raise `RuntimeError` from the checkpoint, which is
+  deliberately *not* caught, so they still leave state for recovery.
+- **A salvage never installs over its source** (`process_job`): an MP4's
+  output is its own name, and the move to `.repaired.mp4` used to happen
+  only for `--keep-originals`. A salvage is known only after validation and
+  promises to keep the damaged original, so it installs beside it instead.
+  FFmpeg reports truncation for Matroska but not for a cut-off MP4, so the
+  test uses WebM data under an `.mp4` name.
+- **APFS is case-insensitive, `Path` is not**: `IMG_1.MP4` with
+  `with_suffix(".mp4")` named the source itself, so `exists()` called the
+  name taken and the output got a GUID suffix (`intended_output` now keeps a
+  case-variant extension). Likewise `A.png`/`a.jpg` both claim one
+  `a.webp`, so output claims and `unique_output_path` compare case-folded.
+- **A graveyard inside the library is excluded from every walk**
+  (`iter_media`, `plan_renames`, `plan_folder_renames`): its contents are
+  backups, and scanning them converted and disposed of them on the next run.
+- **A cross-volume move copies to a hidden name first** (`disposal._move`):
+  `shutil.move` copied straight to the final name, so an interrupted copy
+  left a truncated file looking like the backup. Only `EXDEV` falls back to
+  copying; any other rename error is raised rather than retried as a copy.
+- **The journal never fails a job** (`RunJournal._write_locked`): its last
+  write runs after the job committed, so an `OSError` there reported a
+  finished conversion as FAILED. It only explains and reorders runs.
+- **The not-smaller filter must look up the kind the verdict was stored
+  under**: a `.gif` becomes a static photo only inside `classify_job`, so a
+  static GIF's verdict is under the photo settings.
 - **A transaction without a disposal policy is refused, not completed**
   (`prepare`): the only way to finish one is to delete the original outright,
   which is never what a missing policy should mean. `recover_transactions`

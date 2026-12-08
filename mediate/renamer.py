@@ -47,10 +47,12 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .exiftool import run_exiftool
-from .scanner import BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PHOTO_EXTS, VIDEO_EXTS
+from .scanner import (
+    BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PHOTO_EXTS, VIDEO_EXTS, is_excluded,
+)
 
 log = logging.getLogger("mediate")
 
@@ -282,11 +284,12 @@ class _Member:
     ext: str
 
 
-def _walk_files(root: Path) -> Iterator[Path]:
+def _walk_files(root: Path, exclude: frozenset = frozenset()) -> Iterator[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [
             d for d in sorted(dirnames)
             if not d.startswith(".") and Path(d).suffix.lower() not in BUNDLE_EXTS
+            and not is_excluded(Path(dirpath) / d, exclude)
         ]
         for name in sorted(filenames):
             if name.startswith("."):
@@ -363,7 +366,10 @@ def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]
             yield m, m.cleaned + _tag(m.parsed.site, n, width)
 
 
-def plan_renames(root: Path, date_prefix: bool = False) -> List[Rename]:
+def plan_renames(
+    root: Path, date_prefix: bool = False, exclude: Iterable[Path] = ()
+) -> List[Rename]:
+    excluded = frozenset(path.resolve() for path in exclude)
     plans: List[Rename] = []
     groups: Dict[Tuple, List[_Member]] = {}
     movs: List[_Member] = []
@@ -376,7 +382,7 @@ def plan_renames(root: Path, date_prefix: bool = False) -> List[Rename]:
         plans.append(Rename(path, path.with_name(new_stem + ext)))
         return new_stem  # what actually got emitted (mirrors/sidecars follow it)
 
-    for path in _walk_files(root):
+    for path in _walk_files(root, excluded):
         ext = path.suffix.lower()
         if ext in SIDECAR_EXTS:
             sidecars.append(path)
@@ -437,9 +443,12 @@ def plan_renames(root: Path, date_prefix: bool = False) -> List[Rename]:
     return [p for p in plans if p.dst.name != p.src.name]
 
 
-def plan_folder_renames(root: Path) -> List[Rename]:
+def plan_folder_renames(root: Path, exclude: Iterable[Path] = ()) -> List[Rename]:
     """Clean directory names with the same base rules, deepest first so
-    each rename's path is unaffected by its ancestors' pending renames."""
+    each rename's path is unaffected by its ancestors' pending renames.
+    Excluded directories (a graveyard) are neither renamed nor entered:
+    renaming one would leave the next run's --graveyard pointing elsewhere."""
+    excluded = frozenset(path.resolve() for path in exclude)
     dirs: List[Path] = []
     for dirpath, dirnames, _ in os.walk(root):
         # Symlinked directories are excluded for the same reason symlinked
@@ -450,6 +459,7 @@ def plan_folder_renames(root: Path) -> List[Rename]:
             if not d.startswith(".")
             and Path(d).suffix.lower() not in BUNDLE_EXTS
             and not (Path(dirpath) / d).is_symlink()
+            and not is_excluded(Path(dirpath) / d, excluded)
         ]
         dirs.extend(Path(dirpath) / d for d in dirnames)
     plans = []

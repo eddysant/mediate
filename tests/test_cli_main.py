@@ -97,6 +97,16 @@ class OutputNamingTests(MainTestCase):
         self.assertNotEqual(planned["a.jpg"], "a.webp")
 
 
+class GraveyardInsideLibraryTests(MainTestCase):
+    def test_a_graveyard_inside_the_library_is_not_a_candidate(self):
+        self.touch("photo.jpg")
+        self.touch("originals/old.jpg")
+        _code, planned, _out = self.dry_run("--graveyard", str(self.root / "originals"))
+        self.assertIn("photo.jpg", planned)
+        self.assertNotIn("old.jpg", planned)
+        self.assertNotIn("originals/old.jpg", planned)
+
+
 class ExitCodeTests(MainTestCase):
     def test_missing_directory_is_a_usage_error(self):
         code, out = run_main([str(self.root / "nope"), "--dry-run"])
@@ -522,6 +532,35 @@ class ExtractedSeamTests(MainTestCase):
             (job.output or job.path.with_suffix(".webp")) for job in runnable
         }
         self.assertEqual(len(outputs), 2)
+
+    def test_plan_jobs_treats_names_differing_only_in_case_as_one_output(self):
+        # A.webp and a.webp are one file on case-insensitive APFS; unclaimed,
+        # the second install overwrote the first output.
+        from mediate.cli import plan_jobs
+        from mediate.converters import intended_output
+        from mediate.scanner import MediaJob
+
+        jobs = [
+            MediaJob(self.touch("A.png"), "photo"),
+            MediaJob(self.touch("a.jpg"), "photo"),
+        ]
+        runnable, _ = plan_jobs(jobs, output_format="webp", convert_live_photos=False)
+        outputs = {str(intended_output(job)).casefold() for job in runnable}
+        self.assertEqual(len(outputs), 2)
+
+    def test_an_uppercase_mp4_keeps_its_own_name(self):
+        # with_suffix(".mp4") on IMG_1.MP4 names the source itself on APFS,
+        # so exists() saw it as taken and the output got a GUID suffix.
+        from mediate.cli import plan_jobs
+        from mediate.converters import intended_output
+        from mediate.scanner import MediaJob
+
+        source = self.touch("IMG_1.MP4")
+        self.assertEqual(intended_output(MediaJob(source, "mp4")), source)
+        runnable, _ = plan_jobs(
+            [MediaJob(source, "mp4")], output_format="webp", convert_live_photos=False
+        )
+        self.assertEqual(intended_output(runnable[0]), source)
 
     def test_plan_jobs_protects_both_live_photo_halves(self):
         from mediate.cli import plan_jobs

@@ -146,6 +146,66 @@ class GraveyardTests(DisposalTestCase):
         self.assertEqual((grave / "a 2.jpg").read_bytes(), b"second")
 
 
+class CrossVolumeMoveTests(DisposalTestCase):
+    def cross_volume(self):
+        import errno
+        return patch(
+            "mediate.disposal.os.rename",
+            side_effect=OSError(errno.EXDEV, "Invalid cross-device link"),
+        )
+
+    def test_an_interrupted_copy_leaves_no_partial_file_under_the_real_name(self):
+        # A truncated copy wearing the original's name in the graveyard
+        # looked like the backup, and recovery then put the real one beside
+        # it as "name 2".
+        from mediate.disposal import _move
+
+        source = self.root / "clip.mov"
+        source.write_bytes(b"original bytes")
+        dest = self.root / "graveyard" / "clip.mov"
+
+        copied_to = []
+
+        def partial_copy(src, dst, **_kwargs):
+            # A power loss runs no cleanup, so what matters is where the
+            # bytes were going while they were incomplete.
+            copied_to.append(Path(dst))
+            Path(dst).write_bytes(b"orig")
+            raise KeyboardInterrupt
+
+        with self.cross_volume(), patch("mediate.disposal.shutil.copy2", side_effect=partial_copy):
+            with self.assertRaises(KeyboardInterrupt):
+                _move(source, dest)
+        self.assertEqual(len(copied_to), 1)
+        self.assertNotEqual(copied_to[0], dest)
+        self.assertEqual(copied_to[0].parent, dest.parent)
+        self.assertTrue(copied_to[0].name.startswith("."), copied_to[0].name)
+        self.assertEqual(source.read_bytes(), b"original bytes")
+        self.assertEqual(list(dest.parent.iterdir()), [])
+
+    def test_a_completed_copy_is_installed_and_the_source_removed(self):
+        from mediate.disposal import _move
+
+        source = self.root / "clip.mov"
+        source.write_bytes(b"original bytes")
+        dest = self.root / "graveyard" / "clip.mov"
+        with self.cross_volume():
+            _move(source, dest)
+        self.assertFalse(source.exists())
+        self.assertEqual(dest.read_bytes(), b"original bytes")
+        self.assertEqual([p.name for p in dest.parent.iterdir()], ["clip.mov"])
+
+    def test_a_same_volume_failure_is_not_turned_into_a_copy(self):
+        from mediate.disposal import _move
+
+        source = self.root / "clip.mov"
+        source.write_bytes(b"original bytes")
+        with patch("mediate.disposal.os.rename", side_effect=PermissionError("denied")):
+            with self.assertRaises(PermissionError):
+                _move(source, self.root / "graveyard" / "clip.mov")
+        self.assertEqual(source.read_bytes(), b"original bytes")
+
+
 class PolicyTests(DisposalTestCase):
     def test_hard_delete_removes_the_file(self):
         media = self.touch("a.jpg")
