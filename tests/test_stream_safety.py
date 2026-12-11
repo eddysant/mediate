@@ -19,10 +19,12 @@ from mediate.ffmpegcmd import (
     DEFAULT_PHOTO_EFFORT,
     PHOTO_EFFORTS,
     _hardware_metadata_args,
+    aac_bitrate_kbps,
 )
 from mediate.inventory import (
     _video_inventory_uncached,
     advanced_video_features,
+    hevc10_preserves,
     preservable_artwork_streams,
     preservable_subtitle_streams,
     preservation_summary,
@@ -295,6 +297,70 @@ class StreamPreflightTests(unittest.TestCase):
         self.assertEqual(allowed.status, "planned")
 
 
+def _ten_bit_video(pix_fmt="yuv420p10le", side_data=(), **color):
+    video = _stream(
+        "video", "av1",
+        color=color or {
+            "color_transfer": "arib-std-b67",
+            "color_primaries": "bt2020",
+            "color_space": "bt2020nc",
+        },
+    )
+    video.update({
+        "pix_fmt": pix_fmt,
+        "side_data_types": list(side_data),
+        "avg_frame_rate": "30/1",
+        "r_frame_rate": "30/1",
+    })
+    return video
+
+
+class Hevc10EligibilityTests(unittest.TestCase):
+    """Which sources HEVC Main10 keeps intact, instead of skipping them."""
+
+    def test_ten_bit_hlg_is_preserved(self):
+        self.assertTrue(hevc10_preserves(_inventory(_ten_bit_video())))
+
+    def test_static_hdr10_metadata_is_preserved(self):
+        video = _ten_bit_video(
+            side_data=["Mastering display metadata", "Content light level metadata"],
+            color_transfer="smpte2084",
+        )
+        self.assertTrue(hevc10_preserves(_inventory(video)))
+
+    def test_dynamic_hdr_metadata_is_not(self):
+        for side_data in (
+            "DOVI configuration record",
+            "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)",
+        ):
+            with self.subTest(side_data=side_data):
+                video = _ten_bit_video(side_data=[side_data])
+                self.assertFalse(hevc10_preserves(_inventory(video)))
+
+    def test_depth_and_chroma_main10_cannot_hold_are_not(self):
+        for pix_fmt in ("yuv420p12le", "yuv422p10le", "yuv444p10le", "yuva420p10le"):
+            with self.subTest(pix_fmt=pix_fmt):
+                self.assertFalse(hevc10_preserves(_inventory(_ten_bit_video(pix_fmt))))
+
+    def test_other_advanced_features_still_need_the_downgrade_flag(self):
+        video = _ten_bit_video()
+        video["field_order"] = "tt"
+        self.assertFalse(hevc10_preserves(_inventory(video)))
+
+    def test_ordinary_eight_bit_video_stays_on_h264(self):
+        video = _ten_bit_video("yuv420p", color_transfer="bt709")
+        self.assertFalse(hevc10_preserves(_inventory(video)))
+
+
+class AudioBitrateTests(unittest.TestCase):
+    def test_bitrate_follows_channel_count(self):
+        self.assertEqual(aac_bitrate_kbps({"channels": 1}), 96)
+        self.assertEqual(aac_bitrate_kbps({"channels": 2}), 160)
+        self.assertEqual(aac_bitrate_kbps({"channels": 6}), 384)
+        self.assertEqual(aac_bitrate_kbps({"channels": 8}), 512)
+        self.assertEqual(aac_bitrate_kbps({}), 160)
+
+
 class StreamCommandTests(unittest.TestCase):
     def setUp(self):
         self.inventory = _inventory(
@@ -329,6 +395,61 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("-color_primaries:v:0 bt709", joined)
         self.assertIn("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2", joined)
         self.assertNotIn("0:s?", joined)
+
+    def test_each_audio_track_gets_a_bitrate_for_its_channels(self):
+        self.inventory["streams"][1]["channels"] = 6
+        self.inventory["streams"][2]["channels"] = 2
+        joined = " ".join(
+            _build_command("video", Path("in.mkv"), Path("out.mp4"), self.inventory)
+        )
+        self.assertIn("-b:a:0 384k", joined)
+        self.assertIn("-b:a:1 160k", joined)
+        self.assertNotIn("256k", joined)
+
+    def test_hevc10_encode_is_main10_hvc1_at_ten_bits(self):
+        joined = " ".join(_build_command(
+            "video", Path("in.mkv"), Path("out.mp4"), self.inventory, hevc10=True,
+        ))
+        self.assertIn("-c:v:0 libx265", joined)
+        self.assertIn("-profile:v:0 main10", joined)
+        self.assertIn("-pix_fmt yuv420p10le", joined)
+        self.assertIn("-tag:v:0 hvc1", joined)
+        self.assertNotIn("avc1", joined)
+
+    def test_hardware_hevc10_encode_uses_videotoolbox_main10(self):
+        joined = " ".join(_build_command(
+            "video", Path("in.mkv"), Path("out.mp4"), self.inventory,
+            hevc10=True, hardware=True,
+        ))
+        self.assertIn("-c:v:0 hevc_videotoolbox -profile:v:0 main10", joined)
+        self.assertIn("-pix_fmt p010le", joined)
+        self.assertIn("hevc_metadata=chroma_sample_loc_type=0", joined)
+        self.assertIn("-tag:v:0 hvc1", joined)
+
+    def test_rotation_pass_keeps_the_hevc_tag(self):
+        joined = " ".join(_build_rotation_command(
+            Path("enc.mp4"), Path("out.mp4"), self.inventory, hevc10=True,
+        ))
+        self.assertIn("-tag:v:0 hvc1", joined)
+
+    def test_language_and_colour_come_only_from_the_source(self):
+        # Nothing is invented: a track without a language gets none written,
+        # and a picture without colour tags gets no bt709 assumed.
+        bare = _inventory(
+            _stream("video", "vp9"),
+            _stream("audio", "opus", index=1),
+        )
+        joined = " ".join(_build_command("video", Path("in.webm"), Path("out.mp4"), bare))
+        self.assertNotIn("language=", joined)
+        self.assertNotIn("bt709", joined)
+        self.assertNotIn("-color_", joined)
+        tagged = _inventory(
+            _stream("video", "vp9", color={"color_primaries": "smpte170m"}),
+            _stream("audio", "opus", index=1, tags={"language": "por"}),
+        )
+        joined = " ".join(_build_command("video", Path("in.webm"), Path("out.mp4"), tagged))
+        self.assertIn("language=por", joined)
+        self.assertIn("-color_primaries:v:0 smpte170m", joined)
 
     def test_audio_only_conversion_copies_h264_and_writes_apple_tags(self):
         command = _build_command(
@@ -375,7 +496,7 @@ class StreamCommandTests(unittest.TestCase):
         # footage the SSIM difference against the source was 0.000005.
         command = _build_command("video", Path("in.mkv"), Path("out.mp4"), self.inventory)
         joined = " ".join(command)
-        self.assertIn("-c:v:0 libx264 -preset medium -crf 18", joined)
+        self.assertIn("-c:v:0 libx264 -preset medium -crf 22", joined)
         self.assertNotIn("-preset slow", joined)
 
     def test_an_explicit_preset_reaches_the_encoder(self):
@@ -385,7 +506,7 @@ class StreamCommandTests(unittest.TestCase):
                     "video", Path("in.mkv"), Path("out.mp4"), self.inventory,
                     encode_preset=preset,
                 )
-                self.assertIn(f"-preset {preset} -crf 18", " ".join(command))
+                self.assertIn(f"-preset {preset} -crf 22", " ".join(command))
 
     def test_hardware_swaps_the_encoder_and_its_quality_control(self):
         # VideoToolbox has no -crf; passing one is an error, not a no-op.

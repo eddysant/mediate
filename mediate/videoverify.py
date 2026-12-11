@@ -435,8 +435,15 @@ def _verify_chapters(source, target) -> Tuple[bool, str]:
     return True, "ok"
 
 
+HEVC10_OUTPUT_PIXEL_FORMATS = frozenset({"yuv420p10le"})
+
+
 def _verify_video_format(
-    source_video, target_video, preserve_video_codec: bool, allow_video_downgrade: bool
+    source_video,
+    target_video,
+    preserve_video_codec: bool,
+    allow_video_downgrade: bool,
+    hevc10: bool = False,
 ) -> Tuple[bool, str]:
     """Codec/pixel format, rotation, colour, and the downgrade-guarded fields."""
     before_video = source_video[0]
@@ -450,7 +457,17 @@ def _verify_video_format(
             f"{before_video.get('codec_name')}/{before_video.get('pix_fmt')} vs output "
             f"{after_video.get('codec_name')}/{after_video.get('pix_fmt')}"
         )
-    if not preserve_video_codec and (
+    if not preserve_video_codec and hevc10 and (
+        after_video.get("codec_name") != "hevc"
+        or after_video.get("pix_fmt") not in HEVC10_OUTPUT_PIXEL_FORMATS
+        or after_video.get("codec_tag_string") not in (None, "hvc1")
+    ):
+        return False, (
+            "primary output is not hvc1 HEVC 10-bit 4:2:0: "
+            f"{after_video.get('codec_name')}/{after_video.get('pix_fmt')}/"
+            f"{after_video.get('codec_tag_string')}"
+        )
+    if not preserve_video_codec and not hevc10 and (
         after_video.get("codec_name") != "h264"
         or after_video.get("pix_fmt") not in STANDARD_H264_PIXEL_FORMATS
     ):
@@ -507,6 +524,7 @@ def verify_video_streams(
     allow_video_downgrade: bool = False,
     allow_truncated_source: bool = False,
     preserve_video_codec: bool = False,
+    hevc10: bool = False,
 ) -> Tuple[bool, str]:
     """Verify duration plus all stream/metadata promises made by conversion.
 
@@ -551,7 +569,8 @@ def verify_video_streams(
         lambda: _verify_artwork_streams(source, target),
         lambda: _verify_chapters(source, target),
         lambda: _verify_video_format(
-            source_video, target_video, preserve_video_codec, allow_video_downgrade
+            source_video, target_video, preserve_video_codec, allow_video_downgrade,
+            hevc10,
         ),
     ):
         check_ok, check_reason = check()

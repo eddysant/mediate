@@ -391,8 +391,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   worker count (8 workers 133s vs 1 worker 150s for the same eight files —
   x264 already saturates the cores, so the pool does almost nothing for
   video) and the post-encode validation decode (0.8s against a 16.7s
-  encode). Lowering crf *is* a lever but costs real quality (crf 20 →
-  SSIM 0.919) and is barely faster, so it stays at 18.
+  encode). crf was 18 until AV1/VP9 WebMs came out 3-5x their source
+  size; re-measured on 60s segments, crf 22 is ~35% smaller than 18 for
+  SSIM 0.9943 → 0.9903 (640x480) and 0.9931 → 0.9862 (1080p), so the default
+  is now 22. The size-guard verdict key carries the crf, so a "not smaller"
+  verdict from an old default is not trusted.
 - **`--hardware` must rewrite the chroma siting VideoToolbox drops**
   (`_hardware_metadata_args`): `h264_videotoolbox` silently ignores
   `-chroma_sample_location`, so the output VUI loses the source's siting and
@@ -405,6 +408,31 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   0.933, and reaching libx264's quality (q=90) grew a 977 MB source to
   1.2 GB. `-q:v 75` is the size-matched setting; `-crf` is not supported by
   that encoder at all, so the two encoders' argument lists cannot be shared.
+- **10-bit and HDR go to HEVC Main10, not to a skip** (`hevc10_preserves`,
+  `Plan.hevc10`): a 10-bit or HLG/PQ source used to need
+  `--allow-video-downgrade` and an 8-bit h264 encode. HEVC Main10 in an
+  `hvc1` MP4 keeps depth, transfer, primaries and static HDR10 side data
+  (mastering display, content light level), and is what Apple plays for HDR.
+  Eligibility is narrow on purpose: ≤10-bit 4:2:0, and the only advanced
+  features are depth and HDR. Dynamic metadata (Dolby Vision, HDR10+,
+  2094-x), 12-bit, 4:2:2/4:4:4, alpha, interlacing and VFR keep the old
+  skip — FFmpeg's encoders do not regenerate per-frame metadata, so the
+  encode would only be rejected by validation. `_verify_video_format`
+  requires hevc/yuv420p10le/hvc1 for these, and the existing side-data
+  subset check is what proves mastering metadata survived (verified on a
+  real HLG WebM that declares it). FFmpeg 9 ignores output-side
+  `-color_trc` for FFV1, so test fixtures tag colour with `setparams`.
+- **AAC bitrate follows the channel count** (`aac_bitrate_kbps`): a flat
+  256k was nearly the whole of a 640x480 WebM's ~330 kbps. Mono/stereo get
+  80k per channel (160k stereo), surround 64k per channel (5.1 → 384k, which
+  the flat value had starved), capped at 512k.
+- **`--allow-larger` is not consent to dispose of the smaller original**
+  (`kept_larger` in `process_job`): five WebMs went to the Trash for
+  outputs 3-5x their size. A larger re-encode is now installed beside the
+  original (a same-name `.mp4` as `.standardized.mp4`) and recorded with
+  `mark_conversion_complete`; `--dispose-larger` is the explicit second
+  confirmation, and is refused without `--allow-larger`. The end-to-end
+  `run_cli` passes both, since its one-second fixtures always grow.
 - **A skip reason is grouped, the detail is not** (`Outcome.reason`): the
   closing summary counts files per reason, but most details embed a
   filename, an exception or a stream list and would each be a group of one.

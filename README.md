@@ -60,7 +60,8 @@ so missing encoders fail up front with an installation hint.
 |---|---|---|
 | JPEG / PNG / TIFF | Lossless WebP, or lossless AVIF with `--output-format avif` | `cwebp` / `avifenc` |
 | HEIC / HEIF (opt-in) | Lossless WebP / AVIF via a PNG intermediate, EXIF preserved | `sips` or `ffmpeg`, then `cwebp` / `avifenc` |
-| MOV / MKV / AVI / WMV / WebM / ASF / VOB / legacy video | MP4 (h264 `-crf 18 -preset medium`, AAC 256k, `yuv420p`) | `ffmpeg` |
+| MOV / MKV / AVI / WMV / WebM / ASF / VOB / legacy video | MP4 (h264 `-crf 22 -preset medium`, `yuv420p`; AAC at 80k per channel, 160k stereo) | `ffmpeg` |
+| 10-bit / HDR (HLG, HDR10) video | MP4 (HEVC Main10 `hvc1`, `yuv420p10le`, colour and mastering metadata kept) | `ffmpeg` (`libx265`, or VideoToolbox with `--hardware`) |
 | Animated GIF / animated WebP | MP4 (`faststart`, even-dimension scale filter) | `ffmpeg` |
 
 Legacy coverage includes QuickTime, Windows Media (`.asf`, `.wmv`, `.dvr-ms`,
@@ -86,7 +87,8 @@ pipeline.
   becomes `foo.standardized.mp4`, since the original keeps its name.
 - `--allow-larger` — keep a conversion even when it is larger than the
   original, for a uniform format at the cost of space. By default the larger
-  output is discarded. Remuxes and repairs are never size-checked: they do not
+  output is discarded. Even with this flag the original is kept beside the
+  larger output; add `--dispose-larger` to dispose of it as well. Remuxes and repairs are never size-checked: they do not
   re-encode the picture.
 - `--workers N` — concurrent conversions: an integer, or `auto` (the default).
 - `--log-file PATH` — default is `conversion.log` in the target directory. The
@@ -128,8 +130,10 @@ only parallelism photos have. The numbers behind all of this are in
 - `--allow-stream-removal` — let MP4 conversion discard incompatible subtitles,
   artwork, extra video tracks, and data/attachment streams. Compatible text
   subtitles and JPEG/PNG cover streams are always preserved.
-- `--allow-video-downgrade` — permit 8-bit h264 conversion of
-  HDR/high-bit-depth, alpha, interlaced, or variable-frame-rate video.
+- `--allow-video-downgrade` — permit 8-bit h264 conversion of alpha,
+  interlaced, variable-frame-rate, 12-bit, 4:2:2/4:4:4 or dynamic-HDR (Dolby
+  Vision, HDR10+) video. Ordinary 10-bit and HLG/HDR10 sources need no flag:
+  they become 10-bit HEVC with their colour signalling intact.
 
 ### Where originals go
 
@@ -231,9 +235,11 @@ streams, or stream groups such as an LCEVC enhancement layer. Simple text
 subtitles and JPEG/PNG covers are kept automatically; `--allow-stream-removal`
 opts into dropping the rest.
 
-**Would lose picture semantics** — video that would silently lose HDR, high bit
-depth, alpha, interlacing, or variable frame rate in an 8-bit encode.
-`--allow-video-downgrade` is the explicit opt-in.
+**Would lose picture semantics** — video that would silently lose alpha,
+interlacing, variable frame rate, more than 10 bits, 4:2:2/4:4:4 chroma or
+dynamic HDR metadata in the encode. `--allow-video-downgrade` is the explicit
+opt-in. 10-bit and HLG/HDR10 video is not in this group: it is encoded as HEVC
+Main10, which keeps the depth, transfer function and static HDR metadata.
 
 **Application bundles** — `*.photoslibrary`, `*.app`, `*.fcpbundle` and friends
 are never traversed. Converting files inside an Apple Photos library would

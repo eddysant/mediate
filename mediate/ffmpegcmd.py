@@ -45,6 +45,55 @@ DEFAULT_ENCODE_PRESET = "medium"
 HARDWARE_VIDEO_ENCODER = "h264_videotoolbox"
 HARDWARE_QUALITY = "75"
 
+# libx264 constant quality. It was 18, which turned AV1/VP9 WebMs into MP4s
+# 3-5x their size (32-144 MB -> 179-480 MB). Measured on 60s segments (M-series,
+# preset medium, SSIM against the segment):
+#
+#   crf   640x480 kbps  SSIM      1080p kbps  SSIM
+#   18        1054     0.9943       18157    0.9931
+#   20         861     0.9924       14970    0.9901
+#   22         686     0.9903       12011    0.9862
+#   23         610     0.9892       10745    0.9840
+#
+# 22 is ~35% smaller than 18 for a loss well under one SSIM point, and still
+# below x264's own default of 23. h264 cannot match AV1/VP9 at any sane crf;
+# for those sources the size guard (and --dispose-larger) is the protection.
+DEFAULT_CRF = "22"
+
+# The 10-bit path, for sources an 8-bit h264 encode would downgrade (10-bit,
+# HLG/PQ HDR). HEVC Main10 in an hvc1-tagged MP4 is what Apple devices play
+# natively for HDR, so this keeps the bit depth and the transfer function
+# instead of asking for --allow-video-downgrade. Measured on a 30s 1080p30
+# HLG AV1 segment whose video averaged 4014 kbps (preset medium):
+#
+#   crf 20  9214 kbps  SSIM 0.9297      crf 26  5171 kbps  SSIM 0.9245
+#   crf 22  7609 kbps  SSIM 0.9284      crf 28  4241 kbps  SSIM 0.9214
+#   crf 24  6281 kbps  SSIM 0.9268      VideoToolbox q55  10949 kbps  0.9280
+#
+# 26 keeps the quality steps small while not doubling the file. Even 28 does
+# not get under an AV1 source, so for AV1 the size guard decides; HEVC can
+# match AV1's size only by giving up quality AV1 did not.
+HEVC10_ENCODER = "libx265"
+HEVC10_CRF = "26"
+HEVC10_PIXEL_FORMAT = "yuv420p10le"
+HARDWARE_HEVC10_ENCODER = "hevc_videotoolbox"
+# Not size-matched: VideoToolbox's q55 was already 2.7x the source above,
+# with no quality gained over libx265 crf 22. 50 is a lower starting point.
+HARDWARE_HEVC10_QUALITY = "50"
+# VideoToolbox takes 10-bit input as P010, not planar yuv420p10le.
+HARDWARE_HEVC10_PIXEL_FORMAT = "p010le"
+
+# AAC bitrate per channel. A flat 256k was more than the whole of some
+# sources: a 640x480 WebM averaging ~300 kbps (Opus audio included) came
+# out with 256k of AAC alone. 80k per channel is 160k for stereo — the
+# range AAC-LC is generally transparent at — and gives surround the
+# bitrate the old flat value starved it of (5.1 now gets 384k, not 256k).
+# Surround channels share redundancy, so they get 64k each.
+AAC_KBPS_PER_CHANNEL = 80
+AAC_KBPS_PER_SURROUND_CHANNEL = 64
+AAC_MIN_KBPS = 96
+AAC_MAX_KBPS = 512
+
 # How hard a still encoder should work, named by intent rather than by
 # number because the two encoders' own scales run in opposite directions:
 # cwebp's -z rises with effort, avifenc's --speed falls with it. One
@@ -80,7 +129,7 @@ CHROMA_SAMPLE_LOC_TYPES = {
 }
 
 
-def _hardware_metadata_args(inventory: Optional[dict]) -> List[str]:
+def _hardware_metadata_args(inventory: Optional[dict], hevc10: bool = False) -> List[str]:
     """Rewrite the one declaration VideoToolbox refuses to write.
 
     h264_videotoolbox ignores -chroma_sample_location, so a hardware-encoded
@@ -100,14 +149,53 @@ def _hardware_metadata_args(inventory: Optional[dict]) -> List[str]:
     loc_type = CHROMA_SAMPLE_LOC_TYPES.get(location)
     if loc_type is None:
         return []
-    return ["-bsf:v", f"h264_metadata=chroma_sample_loc_type={loc_type}"]
+    bsf = "hevc_metadata" if hevc10 else "h264_metadata"
+    return ["-bsf:v", f"{bsf}=chroma_sample_loc_type={loc_type}"]
 
 
-def _video_encoder_args(preset: str, hardware: bool) -> List[str]:
-    """How to encode the picture: hardware, or libx264 at `preset`."""
+def _video_encoder_args(preset: str, hardware: bool, hevc10: bool = False) -> List[str]:
+    """How to encode the picture: hardware, or libx264/libx265 at `preset`.
+
+    x264 and x265 share the preset names, so --encode-preset means the same
+    thing on both paths.
+    """
+    if hevc10:
+        if hardware:
+            return [
+                "-c:v:0", HARDWARE_HEVC10_ENCODER, "-profile:v:0", "main10",
+                "-q:v", HARDWARE_HEVC10_QUALITY,
+            ]
+        return [
+            "-c:v:0", HEVC10_ENCODER, "-preset", preset, "-crf", HEVC10_CRF,
+            "-profile:v:0", "main10", "-x265-params", "log-level=error",
+        ]
     if hardware:
         return ["-c:v:0", HARDWARE_VIDEO_ENCODER, "-q:v", HARDWARE_QUALITY]
-    return ["-c:v:0", "libx264", "-preset", preset, "-crf", "18"]
+    return ["-c:v:0", "libx264", "-preset", preset, "-crf", DEFAULT_CRF]
+
+
+def _video_pixel_format(hardware: bool, hevc10: bool) -> str:
+    if not hevc10:
+        return "yuv420p"
+    return HARDWARE_HEVC10_PIXEL_FORMAT if hardware else HEVC10_PIXEL_FORMAT
+
+
+def aac_bitrate_kbps(stream: dict) -> int:
+    """The AAC bitrate for one source audio track, from its channel count."""
+    try:
+        channels = int(stream.get("channels") or 2)
+    except (TypeError, ValueError):
+        channels = 2
+    channels = max(1, channels)
+    per_channel = AAC_KBPS_PER_CHANNEL if channels <= 2 else AAC_KBPS_PER_SURROUND_CHANNEL
+    return max(AAC_MIN_KBPS, min(AAC_MAX_KBPS, per_channel * channels))
+
+
+def _audio_encoder_args(inventory: dict) -> List[str]:
+    args = ["-c:a", "aac"]
+    for audio_index, stream in enumerate(inventory_streams(inventory, "audio")):
+        args.extend([f"-b:a:{audio_index}", f"{aac_bitrate_kbps(stream)}k"])
+    return args
 
 
 def _video_mapping_args(inventory: dict) -> List[str]:
@@ -206,6 +294,7 @@ def _build_rotation_command(
     output_path: Path,
     inventory: dict,
     copy_video: bool = False,
+    hevc10: bool = False,
 ) -> List[str]:
     """Remux an encoded MP4 while writing an explicit display matrix.
 
@@ -224,7 +313,7 @@ def _build_rotation_command(
         "-map_chapters", "0",
         "-c", "copy",
         *_video_metadata_args(inventory),
-        "-tag:v:0", _apple_video_tag(inventory) if copy_video else "avc1",
+        "-tag:v:0", _output_video_tag(inventory, copy_video, hevc10),
         "-tag:a", "mp4a",
         "-brand", "mp42", "-movflags", "+faststart",
         str(output_path),
@@ -242,6 +331,7 @@ def _build_command(
     encode_preset: str = DEFAULT_ENCODE_PRESET,
     hardware: bool = False,
     photo_effort: str = DEFAULT_PHOTO_EFFORT,
+    hevc10: bool = False,
 ) -> List[str]:
     if kind == "photo":
         if output_format == "avif":
@@ -280,12 +370,12 @@ def _build_command(
             *(
                 ["-c:v:0", "copy"]
                 if copy_video
-                else _video_encoder_args(encode_preset, hardware)
+                else _video_encoder_args(encode_preset, hardware, hevc10)
             ),
-            "-c:a", "aac", "-b:a", "256k",
+            *_audio_encoder_args(inventory),
             *_preserved_stream_codec_args(inventory),
             *([] if copy_video else [
-                "-pix_fmt", "yuv420p",
+                "-pix_fmt", _video_pixel_format(hardware, hevc10),
                 "-vf", (
                     "setpts=N/FRAME_RATE/TB,pad=ceil(iw/2)*2:ceil(ih/2)*2"
                     if repair else "pad=ceil(iw/2)*2:ceil(ih/2)*2"
@@ -294,11 +384,11 @@ def _build_command(
             *(["-fps_mode", "passthrough"] if repair else []),
             *_video_metadata_args(inventory),
             *(
-                _hardware_metadata_args(inventory)
+                _hardware_metadata_args(inventory, hevc10)
                 if hardware and not copy_video
                 else []
             ),
-            "-tag:v:0", _apple_video_tag(inventory) if copy_video else "avc1",
+            "-tag:v:0", _output_video_tag(inventory, copy_video, hevc10),
             "-tag:a", "mp4a",
             "-brand", "mp42", "-movflags", "+faststart",
             str(output_path),
@@ -338,6 +428,12 @@ def _build_remux_command(
         "-brand", "mp42", "-movflags", "+faststart",
         str(output_path),
     ]
+
+
+def _output_video_tag(inventory: dict, copy_video: bool, hevc10: bool) -> str:
+    if copy_video:
+        return _apple_video_tag(inventory)
+    return "hvc1" if hevc10 else "avc1"
 
 
 def _apple_video_tag(inventory: dict) -> str:

@@ -317,9 +317,11 @@ def parse_args(argv=None) -> argparse.Namespace:
     overrides.add_argument(
         "--allow-video-downgrade",
         action="store_true",
-        help="allow 8-bit h264 conversion of HDR/high-bit-depth, alpha, interlaced, "
-        "or variable/unusual-frame-rate video (default: warn and skip because "
-        "picture semantics may change)",
+        help="allow 8-bit h264 conversion of alpha, interlaced, variable/unusual-"
+        "frame-rate, 12-bit, 4:2:2/4:4:4 or dynamic-HDR (Dolby Vision, HDR10+) "
+        "video (default: warn and skip because picture semantics may change). "
+        "10-bit and HLG/HDR10 sources need no flag: they are encoded as 10-bit "
+        "HEVC, keeping their depth and colour signalling",
     )
     overrides.add_argument(
         "--validate-existing",
@@ -342,7 +344,14 @@ def parse_args(argv=None) -> argparse.Namespace:
         action="store_true",
         help="keep a conversion even when it is larger than the original "
         "(default: discard it and keep the original — lossless WebP is usually "
-        "bigger than a camera JPEG)",
+        "bigger than a camera JPEG). The original is kept beside the larger "
+        "output unless --dispose-larger is also given",
+    )
+    originals.add_argument(
+        "--dispose-larger",
+        action="store_true",
+        help="with --allow-larger, also dispose of originals whose conversion "
+        "came out larger (default: keep them beside the larger output)",
     )
     # The default since 0.19; still accepted so existing config files parse.
     originals.add_argument("--only-if-smaller", action="store_true", help=argparse.SUPPRESS)
@@ -430,7 +439,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     )
     run.add_argument("--verbose", action="store_true", help="show debug output on the console")
     run.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.dispose_larger and not args.allow_larger:
+        # Without --allow-larger a larger output is discarded, so there is
+        # never a larger conversion to dispose of an original for.
+        parser.error("--dispose-larger only has an effect with --allow-larger")
+    return args
 
 
 def _workers_arg(value: str) -> str:
@@ -562,6 +576,7 @@ def build_options(root: Path, args: argparse.Namespace):
         dry_run=args.dry_run,
         keep_originals=args.keep_originals,
         only_if_smaller=not args.allow_larger,
+        dispose_larger=args.dispose_larger,
         reencode_hevc=args.reencode_hevc,
         convert_heic=args.convert_heic,
         allow_stream_removal=args.allow_stream_removal,

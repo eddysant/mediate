@@ -130,7 +130,9 @@ class EndToEndRunTests(unittest.TestCase):
         # --allow-larger: these fixtures are a second of test pattern, which
         # a lossless encode grows. The tests here are about the pipeline; the
         # size guard that is now the default has its own tests below.
-        return self.run_cli_with_defaults("--allow-larger", *extra)
+        # --dispose-larger: the pipeline under test ends in disposal, which a
+        # larger output alone no longer authorises.
+        return self.run_cli_with_defaults("--allow-larger", "--dispose-larger", *extra)
 
     def run_cli_with_defaults(self, *extra: str) -> int:
         return cli.main([str(self.root), "--log-file", str(self.log), *extra])
@@ -365,6 +367,40 @@ class EndToEndRunTests(unittest.TestCase):
         self.assertTrue(self.ready.with_suffix(".mp4").exists(), "the remux was size-guarded")
         self.assertNothingHalfFinished()
         self.assertNotIn("kept as they are", self.log.read_text())
+
+    def test_allow_larger_alone_keeps_the_original_beside_a_larger_output(self):
+        # --allow-larger is consent to keep a bigger file, not to throw away
+        # the smaller one: that took a second flag to stop five WebMs going
+        # to the Trash for outputs three to five times their size.
+        before = self.photo.read_bytes()
+
+        self.assertEqual(
+            self.run_cli_with_defaults(
+                "--allow-larger", "--graveyard", str(self.graveyard)
+            ),
+            0,
+        )
+
+        self.assertEqual(self.photo.read_bytes(), before)
+        self.assertTrue(self.photo.with_suffix(".webp").exists())
+        self.assertFalse((self.graveyard / "snapshot.jpg").exists())
+        self.assertIn("--dispose-larger", self.log.read_text())
+        self.assertNothingHalfFinished()
+
+        # The kept original is remembered as converted, not re-encoded.
+        from mediate import photo
+        with patch("mediate.photo._run", wraps=photo._run) as encoder:
+            self.assertEqual(
+                self.run_cli_with_defaults(
+                    "--allow-larger", "--graveyard", str(self.graveyard)
+                ),
+                0,
+            )
+        encoder.assert_not_called()
+
+    def test_dispose_larger_needs_allow_larger(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli_with_defaults("--dispose-larger")
 
     def test_a_file_known_not_to_shrink_is_not_encoded_again(self):
         # Learning that a file grows costs a full encode. The second run must

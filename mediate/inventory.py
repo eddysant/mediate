@@ -337,6 +337,44 @@ def advanced_video_features(inventory: dict) -> List[str]:
     return features
 
 
+# Side data a 10-bit HEVC encode carries across: static HDR10 metadata.
+# Dynamic metadata (Dolby Vision RPUs, HDR10+, SMPTE 2094-x, HDR Vivid) is
+# per-frame and FFmpeg's encoders do not regenerate it, so those sources
+# keep the old skip rather than paying for an encode validation would reject.
+HEVC10_PRESERVABLE_SIDE_DATA_MARKERS = ("mastering display", "content light")
+HEVC10_PIXEL_FORMATS = frozenset({"yuv420p", "yuvj420p", "yuv420p10le", "yuv420p10be"})
+
+
+def hevc10_preserves(inventory: dict) -> bool:
+    """Whether HEVC Main10 4:2:0 keeps everything advanced_video_features flags.
+
+    True only when the flagged features are bit depth (at most 10) and HDR
+    signalling that rides on the colour tags or static side data. Anything
+    else — alpha, interlacing, VFR, 12-bit, 4:2:2/4:4:4, dynamic HDR
+    metadata — is something Main10 would still change.
+    """
+    videos = primary_video_streams(inventory)
+    if not videos:
+        return False
+    stream = videos[0]
+    if str(stream.get("pix_fmt") or "").lower() not in HEVC10_PIXEL_FORMATS:
+        return False
+    depth = _pixel_depth(stream)
+    if depth is None or depth > 10:
+        return False
+    for value in stream.get("side_data_types", []):
+        lowered = str(value).lower()
+        if any(marker in lowered for marker in DYNAMIC_RANGE_SIDE_DATA_MARKERS) and not any(
+            marker in lowered for marker in HEVC10_PRESERVABLE_SIDE_DATA_MARKERS
+        ):
+            return False
+    features = advanced_video_features(inventory)
+    return bool(features) and all(
+        feature.endswith("-bit video") or feature == "HDR/dynamic-range metadata"
+        for feature in features
+    )
+
+
 def is_commentary_stream(stream: dict) -> bool:
     if stream.get("disposition", {}).get("comment"):
         return True

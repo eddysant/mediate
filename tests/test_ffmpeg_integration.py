@@ -602,16 +602,44 @@ class FFmpegIntegrationTests(unittest.TestCase):
         self.assertEqual(outcome.status, CONVERTED, outcome.detail)
         self.assertTrue(source.with_suffix(".mp4").exists())
 
-    def test_high_bit_depth_source_is_blocked_before_destructive_encode(self):
-        self.require_encoders("ffv1")
-        source = self.root / "ten-bit.mkv"
+    def test_ten_bit_hdr_source_becomes_ten_bit_hevc_with_its_colour(self):
+        # An 8-bit h264 encode would flatten this, which used to mean a skip
+        # unless --allow-video-downgrade. HEVC Main10 keeps it all.
+        self.require_encoders("ffv1", "libx265")
+        source = self.root / "ten-bit-hlg.mkv"
         self.ffmpeg(
             "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=12:duration=1",
-            "-c:v", "ffv1", "-pix_fmt", "yuv420p10le", source,
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            # Output-side -color_trc is ignored for FFV1; setparams tags the
+            # frames, which is what the muxer records.
+            "-vf", "setparams=color_primaries=bt2020:color_trc=arib-std-b67"
+            ":colorspace=bt2020nc:range=tv",
+            "-c:v", "ffv1", "-pix_fmt", "yuv420p10le",
+            "-c:a", "libopus", "-metadata:s:a:0", "language=por", source,
+        )
+        outcome = self.convert(source)
+        self.assertEqual(outcome.status, CONVERTED, outcome.detail)
+        inventory = video_inventory(source.with_suffix(".mp4"))
+        video = primary_video_streams(inventory)[0]
+        self.assertEqual(video["codec_name"], "hevc")
+        self.assertEqual(video["pix_fmt"], "yuv420p10le")
+        self.assertEqual(video["codec_tag_string"], "hvc1")
+        self.assertEqual(video["color"]["color_transfer"], "arib-std-b67")
+        self.assertEqual(video["color"]["color_primaries"], "bt2020")
+        self.assertEqual(video["color"]["color_space"], "bt2020nc")
+        audio = inventory_streams(inventory, "audio")
+        self.assertEqual(audio[0]["tags"].get("language"), "por")
+
+    def test_twelve_bit_source_is_still_blocked_before_destructive_encode(self):
+        self.require_encoders("ffv1")
+        source = self.root / "twelve-bit.mkv"
+        self.ffmpeg(
+            "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=12:duration=1",
+            "-c:v", "ffv1", "-pix_fmt", "yuv420p12le", source,
         )
         outcome = self.convert(source)
         self.assertEqual(outcome.status, SKIPPED, outcome.detail)
-        self.assertIn("10-bit video", outcome.detail)
+        self.assertIn("12-bit video", outcome.detail)
         self.assertFalse(source.with_suffix(".mp4").exists())
 
     def test_missing_moov_atom_fails_closed_without_replacing_source(self):

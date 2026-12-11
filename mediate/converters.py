@@ -33,13 +33,16 @@ from .probe import (
 )
 from .inventory import (
     advanced_video_features,
+    hevc10_preserves,
     preservation_summary,
     primary_video_streams,
     stream_removal_risks,
     video_inventory,
 )
 from .ffmpegcmd import (
+    DEFAULT_CRF,
     DEFAULT_ENCODE_PRESET,
+    HEVC10_CRF,
     DEFAULT_PHOTO_EFFORT,
     _build_command,
     _build_remux_command,
@@ -81,6 +84,10 @@ class Options:
     dry_run: bool = False
     keep_originals: bool = False
     only_if_smaller: bool = False
+    # With only_if_smaller off (--allow-larger), a larger output is still
+    # installed beside the original rather than replacing it; disposing of
+    # the original as well needs this second, explicit confirmation.
+    dispose_larger: bool = False
     reencode_hevc: bool = False
     convert_heic: bool = False
     allow_stream_removal: bool = False
@@ -99,7 +106,10 @@ def size_guard_settings(kind: str, opts: Options) -> str:
     """What a "did not get smaller" verdict depended on, besides the file."""
     if kind in ("photo", "heic"):
         return f"{opts.output_format}/{opts.photo_effort}"
-    return "mp4/" + ("hardware" if opts.hardware else opts.encode_preset)
+    # The encoder qualities are part of the key: a verdict reached at the
+    # old crf 18 / AAC 256k defaults says nothing about today's encode.
+    quality = f"crf{DEFAULT_CRF}/hevc10-crf{HEVC10_CRF}/aac-per-channel"
+    return "mp4/" + ("hardware" if opts.hardware else opts.encode_preset) + "/" + quality
 
 
 @dataclass
@@ -194,6 +204,7 @@ def _convert(
     encode_preset: str = DEFAULT_ENCODE_PRESET,
     hardware: bool = False,
     photo_effort: str = DEFAULT_PHOTO_EFFORT,
+    hevc10: bool = False,
 ) -> subprocess.CompletedProcess:
     """Run the conversion subprocess(es) for a job. HEIC goes through a
     two-step pipeline: sips (built into macOS, decodes HEVC-compressed
@@ -212,6 +223,7 @@ def _convert(
             kind, src, encode_output, inventory,
             repair=repair, copy_video=copy_video,
             encode_preset=encode_preset, hardware=hardware,
+            hevc10=hevc10 and kind == "video",
         )
         total = media_duration(src)
         log.debug("running: %s", " ".join(cmd))
@@ -224,7 +236,8 @@ def _convert(
         try:
             rotated = _run(
                 _build_rotation_command(
-                    encode_output, tmp, inventory, copy_video=copy_video
+                    encode_output, tmp, inventory, copy_video=copy_video,
+                    hevc10=hevc10,
                 )
             )
             return subprocess.CompletedProcess(
@@ -278,6 +291,9 @@ class Plan:
     copy_video: bool = False  # re-encode audio only, keep the picture bit-for-bit
     repair: bool = False
     inventory: Optional[dict] = None
+    # Encode the picture as HEVC Main10 rather than 8-bit h264, because the
+    # source has bit depth or HDR signalling that h264/8-bit would discard.
+    hevc10: bool = False
 
 
 def classify_job(job: MediaJob, opts: Options):
@@ -294,6 +310,7 @@ def classify_job(job: MediaJob, opts: Options):
     copy_video = False
     repair = False
     inventory = None
+    hevc10 = False
 
     if kind == "mp4":
         status = mp4_status(src)
@@ -358,7 +375,12 @@ def classify_job(job: MediaJob, opts: Options):
                 reason="stream would be removed (--allow-stream-removal to permit)",
             )
         advanced = advanced_video_features(inventory)
-        if advanced and not (remux or copy_video) and not opts.allow_video_downgrade:
+        if advanced and not (remux or copy_video) and hevc10_preserves(inventory):
+            # 10-bit and HDR (HLG/PQ, static HDR10 metadata) survive in
+            # HEVC Main10, so these encode at full depth instead of being
+            # skipped or flattened to 8-bit h264.
+            hevc10 = True
+        elif advanced and not (remux or copy_video) and not opts.allow_video_downgrade:
             return Outcome(
                 SKIPPED, src,
                 "advanced video safety warning: 8-bit h264 conversion would change "
@@ -413,6 +435,7 @@ def classify_job(job: MediaJob, opts: Options):
         copy_video=copy_video,
         repair=repair,
         inventory=inventory,
+        hevc10=hevc10,
     )
 
 
@@ -435,6 +458,7 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
     copy_video = decision.copy_video
     repair = decision.repair
     inventory = decision.inventory
+    hevc10 = decision.hevc10
 
     new_ext = (
         f".{opts.output_format}" if kind in ("photo", "heic") else ".mp4"
@@ -455,7 +479,8 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
     if opts.dry_run:
         verb = (
             "repair" if repair else "remux" if remux
-            else "convert audio and copy video" if copy_video else "convert"
+            else "convert audio and copy video" if copy_video
+            else "convert to 10-bit HEVC" if hevc10 else "convert"
         )
         action = verb if opts.keep_originals else f"{verb} and {opts.dispose_label}"
         detail = f"would {action} -> {final.name}"
@@ -512,6 +537,8 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
             "hardware": opts.hardware,
             "photo_effort": opts.photo_effort,
         }
+        if hevc10 and not (stage == "convert" and copy_video):
+            convert_options["hevc10"] = True
         if stage == "convert" and copy_video:
             convert_options["copy_video"] = True
         if opts.output_format != "webp":
@@ -566,6 +593,7 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
             allow_stream_removal=opts.allow_stream_removal,
             allow_video_downgrade=opts.allow_video_downgrade,
             allow_truncated_source=_source_looks_truncated(proc.stderr),
+            hevc10=hevc10,
             preserve_video_codec=(
                 stage in ("remux", "repair-remux")
                 or (stage == "convert" and copy_video)
@@ -655,13 +683,28 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
         )
 
     disposed = ""
-    keep_source = opts.keep_originals or salvaged_source
+    # --allow-larger keeps a larger output, but that alone is not consent to
+    # throw away the smaller original: five WebMs went to the Trash for
+    # outputs 3-5x their size. Without --dispose-larger the output is
+    # installed beside the original, as --keep-originals would.
+    kept_larger = (
+        reencoded
+        and new_size > src_stat.st_size
+        and not opts.keep_originals
+        and not opts.dispose_larger
+        and opts.dispose is not None
+    )
+    keep_source = opts.keep_originals or salvaged_source or kept_larger
     if salvaged_source and final == src:
         # A repair of an MP4 targets the MP4's own name, which is only moved
         # aside up front for --keep-originals. A salvage is only known now,
         # and it promises to keep the damaged original, so installing over
         # src here would destroy the one copy that was never sent to Trash.
         final = unique_output_path(src.with_name(src.stem + ".repaired.mp4"))
+    elif kept_larger and final == src:
+        # Same hazard: a re-encoded .mp4 targets its own name, which only
+        # --keep-originals moved aside up front.
+        final = unique_output_path(src.with_name(src.stem + ".standardized.mp4"))
     if not keep_source and opts.dispose is not None:
         try:
             transaction = ReplacementTransaction.prepare(
@@ -700,6 +743,11 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
 
     outcome_status = REPAIRED if repair or salvaged_source else REMUXED if remux else CONVERTED
     recovery = f", {salvage_detail}; damaged original kept" if salvaged_source else ""
+    if kept_larger:
+        recovery += (
+            ", output is larger so the original was kept "
+            "(--dispose-larger to dispose of it too)"
+        )
     return Outcome(
         outcome_status,
         src,
