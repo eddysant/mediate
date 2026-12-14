@@ -47,6 +47,7 @@ runs do not encode them again. `--allow-larger` converts them anyway.
 | **Required** | `ffmpeg`, `ffprobe`, `cwebp` — `brew install ffmpeg webp` |
 | FFmpeg 6+ | 9+ only if animated WebPs are present |
 | `avifenc` | optional, for `--output-format avif` — `brew install libavif` |
+| `cjxl`, `djxl` | optional, for `--jpeg-xl` — `brew install jpeg-xl` |
 | `jpegtran` | optional, recovers truncated JPEGs — `brew install jpeg-turbo` (bundled in the Homebrew formula) |
 | `exiftool` | optional, improves metadata checks, Live Photo detection, and `--date-prefix` |
 
@@ -59,6 +60,7 @@ so missing encoders fail up front with an installation hint.
 | Input | Output | Tool |
 |---|---|---|
 | JPEG / PNG / TIFF | Lossless WebP, or lossless AVIF with `--output-format avif` | `cwebp` / `avifenc` |
+| JPEG with `--jpeg-xl` | JPEG XL, repacked so the original rebuilds byte for byte | `cjxl` |
 | HEIC / HEIF (opt-in) | Lossless WebP / AVIF via a PNG intermediate, EXIF preserved | `sips` or `ffmpeg`, then `cwebp` / `avifenc` |
 | MOV / MKV / AVI / WMV / WebM / ASF / VOB / legacy video | MP4 (h264 `-crf 22 -preset medium`, `yuv420p`; AAC at 80k per channel, 160k stereo) | `ffmpeg` |
 | 10-bit / HDR (HLG, HDR10) video | MP4 (HEVC Main10 `hvc1`, `yuv420p10le`, colour and mastering metadata kept) | `ffmpeg` (`libx265`, or VideoToolbox with `--hardware`) |
@@ -105,6 +107,13 @@ pipeline.
 - `--convert-live-photos` — convert Live Photo pairs anyway.
 - `--output-format {webp,avif}` — photo output format. Both are lossless; AVIF
   is often *larger* than WebP for photos.
+- `--jpeg-xl` — repack JPEGs as JPEG XL instead. A JPEG is already lossy, so a
+  lossless WebP of one stores the same pixels at about three times the size,
+  and is usually kept as the original. JPEG XL instead repacks the JPEG
+  itself: 19–23% smaller on real photos, about 0.3s each, and `djxl` rebuilds
+  the original JPEG *byte for byte* — mediate does exactly that, and compares,
+  before disposing of anything. Other photos keep `--output-format`. Apple
+  apps (Photos, Preview, Safari) open JPEG XL on macOS 14 and later.
 - `--validate-existing` — fully decode already-standardized MP4s and repair any
   corruption found. Expensive, so off by default; newly converted outputs are
   always validated regardless.
@@ -218,7 +227,7 @@ run.
 
 ## What it skips
 
-**Already standardized** — static `.webp`, static `.avif`, static GIFs, hidden
+**Already standardized** — static `.webp`, static `.avif`, `.jxl`, static GIFs, hidden
 files and directories, and MP4s that are already h264/8-bit 4:2:0/AAC.
 
 **Would get bigger** — HEVC MP4s play natively on Apple devices and are
@@ -261,6 +270,8 @@ after its replacement passes every one of these.
 5. **(Photos) The output really is lossless** — a WebP must contain a `VP8L`
    stream, an AVIF an identity colour matrix. This is what catches an encoder
    that stops honouring `-lossless`, which happened silently before v0.15.0.
+   A JPEG XL must rebuild the original JPEG byte for byte, which proves its
+   metadata and colour profile survived too.
 6. **Metadata survived** — the EXIF capture date, and any ICC colour profile
    the source carried. A dropped Display P3 profile shifts every colour and
    breaks nothing visibly.

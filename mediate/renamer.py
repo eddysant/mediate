@@ -56,7 +56,11 @@ from .scanner import (
 
 log = logging.getLogger("mediate")
 
-RENAME_EXTS = PHOTO_EXTS | HEIC_EXTS | GIF_EXTS | VIDEO_EXTS | MP4_EXTS | {".webp"}
+# Photo outputs are renamed in the same pass as the files they came from.
+RENAME_EXTS = (
+    PHOTO_EXTS | HEIC_EXTS | GIF_EXTS | VIDEO_EXTS | MP4_EXTS
+    | {".webp", ".avif", ".jxl"}
+)
 SIDECAR_EXTS = {".aae", ".xmp"}
 MANIFEST_NAME = ".mediate-renames.json"
 

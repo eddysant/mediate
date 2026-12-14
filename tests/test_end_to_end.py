@@ -342,6 +342,62 @@ class EndToEndRunTests(unittest.TestCase):
             f"the AVIF conversion was not lossless: {proc.stdout.strip()}",
         )
 
+    def require_jpeg_xl(self):
+        if not (shutil.which("cjxl") and shutil.which("djxl")):
+            self.skipTest("jpeg-xl (cjxl/djxl) is required")
+
+    def test_jpeg_xl_repacks_jpegs_and_leaves_other_photos_on_webp(self):
+        self.require_jpeg_xl()
+        png = self.root / "drawing.png"
+        self.ffmpeg(
+            "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=1:duration=1",
+            "-frames:v", "1", png,
+        )
+        original = self.photo.read_bytes()
+
+        self.assertEqual(
+            self.run_cli("--jpeg-xl", "--graveyard", str(self.graveyard)), 0
+        )
+
+        output = self.photo.with_suffix(".jxl")
+        self.assertTrue(output.exists(), "the JPEG was not repacked as JPEG XL")
+        self.assertFalse(self.photo.with_suffix(".webp").exists())
+        self.assertEqual((self.graveyard / self.photo.name).read_bytes(), original)
+        rebuilt = self.root.parent / "rebuilt.jpg"
+        subprocess.run(
+            ["djxl", "--quiet", str(output), str(rebuilt)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(rebuilt.read_bytes(), original)
+        if shutil.which("exiftool"):
+            self.assertEqual(
+                self.photo_capture_dates(output), {"2019-07-04 11:22:33"}
+            )
+        self.assertTrue(png.with_suffix(".webp").exists(), "the PNG left WebP")
+        self.assertNothingHalfFinished()
+
+    def test_jpeg_xl_passes_the_default_size_guard_on_a_real_sized_photo(self):
+        # The fixtures elsewhere are too small to shrink, so this one is
+        # photo-sized, and the run keeps every default: a repack that grew
+        # would be refused here.
+        self.require_jpeg_xl()
+        self.photo.unlink()
+        photo = self.root / "holiday.jpg"
+        self.ffmpeg(
+            "-f", "lavfi", "-i", "testsrc2=size=1280x960:d=1,noise=alls=8:allf=t",
+            "-frames:v", "1", "-q:v", "3", photo,
+        )
+        before = photo.stat().st_size
+
+        self.assertEqual(
+            self.run_cli_with_defaults("--jpeg-xl", "--graveyard", str(self.graveyard)), 0
+        )
+
+        output = photo.with_suffix(".jxl")
+        self.assertTrue(output.exists())
+        self.assertLess(output.stat().st_size, before)
+        self.assertFalse(photo.exists())
+
     def test_an_already_standard_mp4_is_left_byte_identical(self):
         before = self.standard.read_bytes()
         before_mtime = self.standard.stat().st_mtime_ns

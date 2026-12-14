@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -604,6 +605,151 @@ class WorkerResolutionTests(unittest.TestCase):
         with patch("os.cpu_count", return_value=None):
             self.assertEqual(_resolve_workers("auto", has_video=True), 2)
             self.assertEqual(_resolve_workers("auto", has_video=False), 2)
+
+
+class JpegXlPlanningTests(unittest.TestCase):
+    def test_only_jpegs_go_to_jpeg_xl_and_only_when_asked(self):
+        from mediate.converters import intended_output
+        from mediate.scanner import MediaJob
+
+        cases = {
+            ("a.jpg", False): "a.webp",
+            ("a.jpg", True): "a.jxl",
+            ("b.JPEG", True): "b.jxl",
+            ("c.png", True): "c.webp",
+            ("d.heic", True): "d.webp",
+        }
+        for (name, jpeg_xl), expected in cases.items():
+            kind = "heic" if name.endswith("heic") else "photo"
+            with self.subTest(name=name, jpeg_xl=jpeg_xl):
+                out = intended_output(MediaJob(Path(name), kind), "webp", jpeg_xl)
+                self.assertEqual(out.name, expected)
+        self.assertEqual(
+            intended_output(MediaJob(Path("c.png"), "photo"), "avif", True).name,
+            "c.avif",
+        )
+
+    def test_a_jpegs_size_verdict_is_kept_per_format(self):
+        # A JPEG's lossless WebP grows; its JPEG XL repack does not. A WebP
+        # verdict must not stop --jpeg-xl from repacking it.
+        from mediate.converters import Options, size_guard_settings
+
+        jpeg, png = Path("a.jpg"), Path("b.png")
+        webp, jxl = Options(), Options(jpeg_xl=True)
+        self.assertNotEqual(
+            size_guard_settings("photo", webp, jpeg), size_guard_settings("photo", jxl, jpeg)
+        )
+        self.assertEqual(
+            size_guard_settings("photo", webp, png), size_guard_settings("photo", jxl, png)
+        )
+
+    def test_missing_jpeg_xl_tools_name_the_package(self):
+        from mediate.capabilities import check_media_capabilities
+
+        with patch("mediate.capabilities.shutil.which", return_value=None):
+            report = check_media_capabilities(
+                require_video=False, require_photos=False, require_jxl=True
+            )
+        self.assertEqual(len(report.errors), 2, report.errors)  # cjxl and djxl
+        for error in report.errors:
+            self.assertIn("brew install jpeg-xl", error)
+
+    def test_a_jxl_is_a_finished_output_not_a_candidate(self):
+        from mediate.scanner import iter_media
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "kept.jxl").write_bytes(b"\xff\x0a")
+            self.assertEqual(list(iter_media(Path(tmp))), [])
+
+
+@unittest.skipUnless(
+    shutil.which("cjxl") and shutil.which("djxl") and shutil.which("ffmpeg"),
+    "cjxl, djxl and ffmpeg are required",
+)
+class JpegXlRebuildTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.jpeg = self.dir / "photo.jpg"
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+             "-i", "testsrc2=size=160x120:d=1", "-frames:v", "1", str(self.jpeg)],
+            check=True, capture_output=True,
+        )
+
+    def cjxl(self, *args):
+        out = self.dir / "photo.jxl"
+        subprocess.run(["cjxl", "--quiet", *args, str(self.jpeg), str(out)],
+                       check=True, capture_output=True)
+        return out
+
+    def test_a_repack_rebuilds_the_original(self):
+        from mediate.validators import verify_jxl_reconstructs_jpeg
+
+        ok, reason = verify_jxl_reconstructs_jpeg(self.jpeg, self.cjxl("--lossless_jpeg=1"))
+        self.assertTrue(ok, reason)
+
+    def test_a_pixel_lossless_jxl_is_not_accepted(self):
+        # Pixel-lossless, but without reconstruction data: it decodes to *a*
+        # JPEG, never the original, so the original must not be disposed of.
+        from mediate.validators import verify_jxl_reconstructs_jpeg
+
+        output = self.cjxl("--lossless_jpeg=0", "-d", "0")
+        ok, reason = verify_jxl_reconstructs_jpeg(self.jpeg, output)
+        self.assertFalse(ok)
+        self.assertIn("byte for byte", reason)
+
+    def test_a_repack_of_a_different_jpeg_is_not_accepted(self):
+        from mediate.validators import verify_jxl_reconstructs_jpeg
+
+        output = self.cjxl("--lossless_jpeg=1")
+        other = self.dir / "other.jpg"
+        data = bytearray(self.jpeg.read_bytes())
+        data[-3] ^= 0xFF
+        other.write_bytes(bytes(data))
+        self.assertFalse(verify_jxl_reconstructs_jpeg(other, output)[0])
+
+    def test_a_conversion_whose_jxl_cannot_rebuild_the_jpeg_keeps_the_original(self):
+        # The pipeline, not just the validator: an encoder that stopped
+        # repacking (here, a pixel-lossless encode) must be caught before
+        # disposal, whatever the arguments claimed.
+        from mediate.converters import FAILED, Options, process_job
+        from mediate.disposal import HARD, DisposalPolicy
+        from mediate.ffmpegcmd import _build_command
+        from mediate.scanner import MediaJob
+
+        def pixel_lossless(kind, src, out, **kwargs):
+            command = _build_command(kind, src, out, **kwargs)
+            return [
+                "--lossless_jpeg=0" if arg == "--lossless_jpeg=1" else arg
+                for arg in command
+            ][:3] + ["-d", "0"] + command[3:]
+
+        original = self.jpeg.read_bytes()
+        with patch("mediate.photo._build_command", side_effect=pixel_lossless):
+            outcome = process_job(
+                MediaJob(self.jpeg, "photo"),
+                Options(
+                    jpeg_xl=True,
+                    only_if_smaller=False,
+                    dispose=DisposalPolicy(HARD, self.dir),
+                    transaction_root=self.dir,
+                ),
+            )
+        self.assertEqual(outcome.status, FAILED, outcome.detail)
+        self.assertIn("byte for byte", outcome.detail)
+        self.assertEqual(self.jpeg.read_bytes(), original)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["photo.jpg"])
+
+    def test_without_djxl_the_repack_cannot_be_trusted(self):
+        from mediate.validators import verify_jxl_reconstructs_jpeg
+
+        output = self.cjxl("--lossless_jpeg=1")
+        with patch("mediate.validators.shutil.which", return_value=None):
+            ok, reason = verify_jxl_reconstructs_jpeg(self.jpeg, output)
+        self.assertFalse(ok)
+        self.assertIn("jpeg-xl", reason)
 
 
 class AvifConverterTests(unittest.TestCase):

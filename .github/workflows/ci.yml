@@ -42,7 +42,7 @@ jobs:
           HOMEBREW_NO_REQUIRE_TAP_TRUST: 1
           HOMEBREW_NO_ENV_HINTS: 1
         run: |
-          brew install ffmpeg webp libavif exiftool
+          brew install ffmpeg webp libavif jpeg-xl exiftool
           # The hardware-encode tests skip themselves when the encoder is
           # missing, and a skipped test looks like a pass. macOS runners are
           # real Apple hardware, so VideoToolbox must be there; if a future
@@ -53,6 +53,9 @@ jobs:
           # tests skip themselves without libavif, and a skip reads as a pass.
           command -v avifenc >/dev/null && command -v avifdec >/dev/null
           command -v exiftool >/dev/null
+          # And for --jpeg-xl: its rebuild-the-original tests skip themselves
+          # without cjxl/djxl.
+          command -v cjxl >/dev/null && command -v djxl >/dev/null
           # Record what this run actually tested against: on a scheduled run
           # that changed nothing in the repository, a new tool version is the
           # first suspect.
@@ -61,6 +64,7 @@ jobs:
           cwebp -version
           avifenc --version | head -1
           exiftool -ver
+          cjxl --version | head -1
       - name: Run unit tests
         env:
           MEDIATE_CONFIG: /nonexistent

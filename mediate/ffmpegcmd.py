@@ -116,6 +116,11 @@ PHOTO_EFFORTS = ("fast", "default", "max")
 DEFAULT_PHOTO_EFFORT = "default"
 _CWEBP_EFFORT = {"fast": ["-z", "3"], "max": ["-z", "9"]}
 _AVIFENC_EFFORT = {"fast": ["--speed", "10"], "max": ["--speed", "0"]}
+# cjxl repacking a JPEG (--lossless_jpeg) only re-does the entropy coding,
+# so effort moves little. Measured on a 12 MP and a 25 MB JPEG: -e 3, 5 and
+# 7 (the default) gave identical sizes in ~0.3s/0.6s; -e 9 was 0.3-0.5%
+# smaller for 10x the time (3.1s/3.9s). -e 1 was 2-12% larger.
+_CJXL_EFFORT = {"fast": ["-e", "3"], "max": ["-e", "9"]}
 
 # ffprobe's chroma_location names, in the H.264 figure E-1 order that the
 # h264_metadata bitstream filter's chroma_sample_loc_type uses.
@@ -334,6 +339,17 @@ def _build_command(
     hevc10: bool = False,
 ) -> List[str]:
     if kind == "photo":
+        if output_format == "jxl":
+            # Only ever a JPEG source (photo_format in converters): repacked,
+            # not re-encoded, so djxl can rebuild the original JPEG byte for
+            # byte -- which verify_jxl_reconstructs_jpeg proves before the
+            # original is disposed of. Explicit rather than cjxl's implicit
+            # default for JPEG input, which is a default and could change.
+            return [
+                "cjxl", "--quiet", "--lossless_jpeg=1",
+                *_CJXL_EFFORT.get(photo_effort, []),
+                str(input_path), str(output_path),
+            ]
         if output_format == "avif":
             return [
                 "avifenc", "--lossless", "--jobs", "all",

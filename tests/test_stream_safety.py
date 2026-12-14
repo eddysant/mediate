@@ -670,6 +670,21 @@ class PhotoCommandTests(unittest.TestCase):
                 self.assertEqual(command[0], "avifenc")
                 self.assertIn("--lossless", command)
 
+    def test_the_cjxl_command_repacks_the_jpeg_rather_than_re_encoding_it(self):
+        # --lossless_jpeg=1 is cjxl's implicit default for JPEG input, but a
+        # default can change; the repack is the promise, so it is explicit.
+        for effort in PHOTO_EFFORTS:
+            with self.subTest(effort=effort):
+                command = self.photo_command(output_format="jxl", photo_effort=effort)
+                self.assertEqual(command[0], "cjxl")
+                self.assertIn("--lossless_jpeg=1", command)
+                for lossy in ("-d", "--distance", "-q", "--quality"):
+                    self.assertNotIn(lossy, command)
+        self.assertNotIn("-e", self.photo_command(output_format="jxl"))
+        self.assertEqual(
+            self.photo_command(output_format="jxl", photo_effort="max")[-3:-2], ["9"]
+        )
+
     def test_the_default_effort_adds_no_encoder_arguments(self):
         # The shipped default must be each encoder's own default, so that
         # "default" cannot drift away from what was measured.

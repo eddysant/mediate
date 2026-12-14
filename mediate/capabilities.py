@@ -54,6 +54,7 @@ def _install_hint() -> str:
 
 
 AVIF_INSTALL_HINT = "install with `brew install libavif` (or your system package manager)"
+JXL_INSTALL_HINT = "install with `brew install jpeg-xl` (needed for --jpeg-xl)"
 
 
 def _check_binary(name: str, report: CapabilityReport, hint: Optional[str] = None) -> bool:
@@ -268,10 +269,28 @@ def _check_heic(report: CapabilityReport) -> None:
     )
 
 
+def _check_jxl(report: CapabilityReport) -> None:
+    # djxl is required as much as cjxl: it is what proves each repacked JPEG
+    # can be rebuilt before the original is disposed of.
+    have_cjxl = _check_binary("cjxl", report, JXL_INSTALL_HINT)
+    have_djxl = _check_binary("djxl", report, JXL_INSTALL_HINT)
+    if not (have_cjxl and have_djxl):
+        return
+    try:
+        proc = _run(["cjxl", "--version"])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        report.errors.append(f"cjxl could not start: {exc}; {JXL_INSTALL_HINT}")
+        return
+    if proc.returncode != 0:
+        report.errors.append(f"cjxl self-check failed; {JXL_INSTALL_HINT}")
+        return
+    report.versions["cjxl"] = _first_line(proc)
+
+
 def check_media_capabilities(
     *, require_video: bool, require_photos: bool, require_animated_webp: bool = False,
     require_avif: bool = False, require_heic: bool = False,
-    require_hardware: bool = False,
+    require_hardware: bool = False, require_jxl: bool = False,
 ) -> CapabilityReport:
     report = CapabilityReport()
     if require_video or require_animated_webp:
@@ -282,6 +301,8 @@ def check_media_capabilities(
         _check_cwebp(report)
     if require_avif:
         _check_avifenc(report)
+    if require_jxl:
+        _check_jxl(report)
     if require_heic:
         _check_heic(report)
     return report

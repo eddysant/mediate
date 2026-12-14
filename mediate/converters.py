@@ -61,6 +61,7 @@ from .transaction import ReplacementTransaction, TransactionError
 from .validators import (
     validate_output,
     verify_avif_is_lossless,
+    verify_jxl_reconstructs_jpeg,
     verify_photo_color_profile,
     verify_photo_metadata,
     verify_apple_playback,
@@ -94,6 +95,7 @@ class Options:
     allow_video_downgrade: bool = False
     validate_existing: bool = False
     output_format: str = "webp"  # "webp" | "avif"
+    jpeg_xl: bool = False  # JPEGs to JPEG XL; other stills keep output_format
     encode_preset: str = DEFAULT_ENCODE_PRESET
     hardware: bool = False
     photo_effort: str = DEFAULT_PHOTO_EFFORT
@@ -102,10 +104,33 @@ class Options:
     transaction_root: Optional[Path] = None
 
 
-def size_guard_settings(kind: str, opts: Options) -> str:
-    """What a "did not get smaller" verdict depended on, besides the file."""
+JPEG_EXTS = (".jpg", ".jpeg")
+
+
+def photo_format(path: Path, output_format: str, jpeg_xl: bool = False) -> str:
+    """The format a still is written in: "webp", "avif" or "jxl".
+
+    With --jpeg-xl a JPEG is repacked as JPEG XL, which keeps the original
+    recoverable byte for byte; every other still uses --output-format, since
+    JPEG XL's reconstruction only exists for JPEG sources.
+    """
+    if jpeg_xl and path.suffix.lower() in JPEG_EXTS:
+        return "jxl"
+    return output_format
+
+
+def size_guard_settings(kind: str, opts: Options, path: Optional[Path] = None) -> str:
+    """What a "did not get smaller" verdict depended on, besides the file.
+
+    A photo's key is the format *that file* is written in, so a JPEG's
+    WebP verdict says nothing about its JPEG XL repack, nor the reverse.
+    """
     if kind in ("photo", "heic"):
-        return f"{opts.output_format}/{opts.photo_effort}"
+        fmt = (
+            photo_format(path, opts.output_format, opts.jpeg_xl)
+            if path is not None else opts.output_format
+        )
+        return f"{fmt}/{opts.photo_effort}"
     # The encoder qualities are part of the key: a verdict reached at the
     # old crf 18 / AAC 256k defaults says nothing about today's encode.
     quality = f"crf{DEFAULT_CRF}/hevc10-crf{HEVC10_CRF}/aac-per-channel"
@@ -126,13 +151,15 @@ class Outcome:
 
 
 
-def intended_output(job: MediaJob, output_format: str = "webp") -> Path:
+def intended_output(
+    job: MediaJob, output_format: str = "webp", jpeg_xl: bool = False
+) -> Path:
     """The final path a job will produce, used to detect two inputs that
     map to the same output name before any conversion starts."""
     if job.output:
         return job.output
     if job.kind in ("photo", "heic"):
-        ext = ".avif" if output_format == "avif" else ".webp"
+        ext = "." + photo_format(job.path, output_format, jpeg_xl)
     else:
         ext = ".mp4"
     # An input already carrying the output extension in another case
@@ -460,10 +487,11 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
     inventory = decision.inventory
     hevc10 = decision.hevc10
 
-    new_ext = (
-        f".{opts.output_format}" if kind in ("photo", "heic") else ".mp4"
+    still_format = photo_format(src, opts.output_format, opts.jpeg_xl)
+    new_ext = f".{still_format}" if kind in ("photo", "heic") else ".mp4"
+    final = intended_output(
+        job, output_format=opts.output_format, jpeg_xl=opts.jpeg_xl
     )
-    final = intended_output(job, output_format=opts.output_format)
 
     # Re-encoding a non-standard .mp4 targets its own name; that only works
     # if the original is removed first, so pick a new name when keeping it.
@@ -541,8 +569,8 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
             convert_options["hevc10"] = True
         if stage == "convert" and copy_video:
             convert_options["copy_video"] = True
-        if opts.output_format != "webp":
-            convert_options["output_format"] = opts.output_format
+        if still_format != "webp":
+            convert_options["output_format"] = still_format
         return _convert(
             kind if stage == "convert" else "video",
             src,
@@ -565,6 +593,11 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
         )
         if not valid:
             return valid, why
+        if new_ext == ".jxl":
+            # A repack, not an encode: the original JPEG must come back
+            # byte for byte, which proves its metadata and colour profile
+            # survived too, so the photo checks below are not repeated.
+            return verify_jxl_reconstructs_jpeg(src, tmp)
         if new_ext in (".webp", ".avif"):
             # The encode claims to be lossless; check the file, not the flag.
             check_lossless = (
@@ -675,7 +708,7 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
     reencoded = not (remux or copy_video or repair or salvaged_source)
     if opts.only_if_smaller and reencoded and new_size >= src_stat.st_size:
         tmp.unlink(missing_ok=True)
-        mark_not_smaller(src, size_guard_settings(kind, opts))
+        mark_not_smaller(src, size_guard_settings(kind, opts, src))
         return Outcome(
             SKIPPED, src,
             f"output not smaller ({_fmt_size(src_stat.st_size)} -> {_fmt_size(new_size)}), original kept",

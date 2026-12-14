@@ -62,8 +62,10 @@ def _convert_photo(
         "photo", src, tmp, output_format=output_format,
         photo_effort=photo_effort,
     ))
-    # avifenc error messages differ from cwebp; only trigger repair for cwebp failures
-    if output_format == "avif":
+    # avifenc error messages differ from cwebp; only trigger repair for cwebp
+    # failures. A JPEG XL repack is never rescued: jpegtran would rewrite the
+    # JPEG, and the whole point of the repack is to keep the original's bytes.
+    if output_format in ("avif", "jxl"):
         return direct
     decode_failure = any(
         marker in direct.stderr

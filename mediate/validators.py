@@ -540,6 +540,56 @@ def verify_photo_color_profile(src: Path, output: Path) -> Tuple[bool, str]:
 _IDENTITY_MATRIX = 0
 
 
+def _same_bytes(a: Path, b: Path, chunk: int = 1 << 20) -> bool:
+    if a.stat().st_size != b.stat().st_size:
+        return False
+    with a.open("rb") as left, b.open("rb") as right:
+        while True:
+            block = left.read(chunk)
+            if block != right.read(chunk):
+                return False
+            if not block:
+                return True
+
+
+def verify_jxl_reconstructs_jpeg(src: Path, output: Path) -> Tuple[bool, str]:
+    """Require the JPEG XL to give back the source JPEG, byte for byte.
+
+    This is the whole promise of --jpeg-xl, so it is checked on the file
+    rather than trusted from the cjxl arguments: djxl rebuilds a JPEG from
+    the stored reconstruction data and it must equal the original exactly.
+    That one comparison also proves every EXIF, XMP and ICC block survived,
+    which is why the photo metadata checks are not repeated for it. A JPEG XL
+    without reconstruction data decodes to *a* JPEG, never the same one, so
+    it fails here -- as does a missing djxl: being unable to show the
+    original can be rebuilt is not a reason to dispose of it.
+    """
+    djxl = shutil.which("djxl")
+    if not djxl:
+        return False, (
+            "djxl is not available to prove the JPEG XL rebuilds the original "
+            "(install with `brew install jpeg-xl`)"
+        )
+    with tempfile.TemporaryDirectory(prefix="mediate-djxl-") as temp:
+        rebuilt = Path(temp) / "rebuilt.jpg"
+        try:
+            proc = subprocess.run(
+                [djxl, "--quiet", str(output), str(rebuilt)],
+                capture_output=True, text=True, timeout=600,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"djxl could not rebuild the JPEG: {exc}"
+        if proc.returncode != 0 or not rebuilt.is_file():
+            return False, f"djxl could not rebuild the JPEG: {_tail(proc.stderr)}"
+        try:
+            identical = _same_bytes(src, rebuilt)
+        except OSError as exc:
+            return False, f"could not compare the rebuilt JPEG: {exc}"
+    if not identical:
+        return False, "JPEG XL does not rebuild the original JPEG byte for byte"
+    return True, "ok"
+
+
 def verify_avif_is_lossless(output: Path) -> Tuple[bool, str]:
     """Require a lossless-promising AVIF to at least be structurally capable
     of being one.

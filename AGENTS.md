@@ -30,7 +30,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | `safety.py` | source snapshots, link/readability policy, output writability and aggregate per-filesystem free-space reservations |
 | `journal.py` | atomic `.mediate-run.json` state and interrupted-job prioritization |
 | `transaction.py` | durable two-phase validated-output replacement plus startup rollback/completion recovery |
-| `capabilities.py` | FFmpeg/cwebp version, encoder/demuxer, progress, rotation, smoke-encode, and ffprobe JSON preflight |
+| `capabilities.py` | FFmpeg/cwebp/cjxl version, encoder/demuxer, progress, rotation, smoke-encode, and ffprobe JSON preflight |
 | `disposal.py` | serializable Trash (the file's own volume's `.Trashes`, else `~/.Trash`) / graveyard / hard-delete policy; `_same_volume` is a seam so tests can exercise the external-drive branch |
 | `macmeta.py` | ctypes `setattrlist(2)` to copy the original's birthtime (Finder "date created") onto outputs |
 | `exiftool.py` | pool of up to 4 persistent `exiftool -stay_open` daemons behind `run_exiftool(args)` (assigned via `threading.local` so a slot dies with its thread, atexit-stopped, one-shot fallback); all exiftool queries go through it |
@@ -422,6 +422,23 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   subset check is what proves mastering metadata survived (verified on a
   real HLG WebM that declares it). FFmpeg 9 ignores output-side
   `-color_trc` for FFV1, so test fixtures tag colour with `setparams`.
+- **JPEG XL repacks JPEGs; it does not re-encode them** (`--jpeg-xl`,
+  `photo_format`): a JPEG is already lossy, so lossless WebP stores the same
+  pixels at ~3x the size and the size guard usually keeps the original.
+  `cjxl --lossless_jpeg=1` instead re-does only the JPEG's entropy coding:
+  measured 19–23% smaller on eight real JPEGs, ~0.3s for 12 MP, and every
+  one rebuilt byte for byte. That rebuild *is* the check
+  (`verify_jxl_reconstructs_jpeg`): djxl writes the JPEG back and it must
+  equal the source exactly, which also proves EXIF/XMP/ICC survived, so the
+  photo metadata checks are not repeated. A JXL without reconstruction data
+  decodes to *a* JPEG, never the same one, and fails — a test plants exactly
+  that encode through `process_job`. Only JPEGs qualify, because only they
+  have something to rebuild; everything else keeps `--output-format`, so
+  the per-file format (and the size-guard key, which carries it) is decided
+  from the path. No jpegtran rescue: it rewrites the JPEG, which defeats the
+  point. Effort barely matters here: `-e` 3/5/7 gave identical sizes, `-e 9`
+  0.3–0.5% smaller for 10x the time. Opt-in, like AVIF, so the default run's
+  dependencies are unchanged; djxl is a hard requirement alongside cjxl.
 - **AAC bitrate follows the channel count** (`aac_bitrate_kbps`): a flat
   256k was nearly the whole of a 640x480 WebM's ~330 kbps. Mono/stereo get
   80k per channel (160k stereo), surround 64k per channel (5.1 → 384k, which

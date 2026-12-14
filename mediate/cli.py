@@ -23,6 +23,7 @@ from .ffmpegcmd import (
 from .converters import (
     CONVERTED,
     FAILED,
+    JPEG_EXTS,
     PLANNED,
     REPAIRED,
     REMUXED,
@@ -166,7 +167,7 @@ def _filter_known_not_smaller(jobs, opts):
         # so every such file was re-encoded on every run to be discarded.
         kinds = ("gif", "photo") if job.kind == "gif" else (job.kind,)
         return any(
-            known_not_smaller(job.path, size_guard_settings(kind, opts))
+            known_not_smaller(job.path, size_guard_settings(kind, opts, job.path))
             for kind in kinds
         )
 
@@ -269,6 +270,15 @@ def parse_args(argv=None) -> argparse.Namespace:
         help="photo output format: webp (default, lossless via cwebp) or avif "
         "(lossless via avifenc — install with `brew install libavif`; "
         "note: lossless AVIF is often larger than lossless WebP for photos)",
+    )
+    selection.add_argument(
+        "--jpeg-xl",
+        action="store_true",
+        help="repack JPEGs as JPEG XL instead of converting them to "
+        "--output-format: typically ~20%% smaller, and the original JPEG can be "
+        "rebuilt from it byte for byte, which mediate proves before disposing "
+        "of it. Other photos still use --output-format. Needs `brew install "
+        "jpeg-xl`; Apple apps open JPEG XL on macOS 14 and later",
     )
 
     speed = parser.add_argument_group("encoding speed")
@@ -583,6 +593,7 @@ def build_options(root: Path, args: argparse.Namespace):
         allow_video_downgrade=args.allow_video_downgrade,
         validate_existing=args.validate_existing,
         output_format=args.output_format,
+        jpeg_xl=args.jpeg_xl,
         encode_preset=args.encode_preset,
         hardware=args.hardware,
         photo_effort=args.photo_effort,
@@ -596,7 +607,9 @@ def _claim_key(path: Path) -> str:
     return str(path).casefold()
 
 
-def plan_jobs(jobs, output_format: str, convert_live_photos: bool):
+def plan_jobs(
+    jobs, output_format: str, convert_live_photos: bool, jpeg_xl: bool = False
+):
     """Resolve every skip and output name that must be settled before the pool.
 
     1. Live Photo pairs — converting either half breaks the pairing.
@@ -628,7 +641,7 @@ def plan_jobs(jobs, output_format: str, convert_live_photos: bool):
         # a claimed name is stored on the job and used verbatim as the final
         # path, so computing it with the wrong extension would write (say)
         # AVIF bytes into a .webp name and stop real collisions being claimed.
-        out = intended_output(job, output_format=output_format)
+        out = intended_output(job, output_format=output_format, jpeg_xl=jpeg_xl)
         # Claims are compared case-folded: on the default case-insensitive
         # APFS, A.png -> A.webp and a.jpg -> a.webp are one file, though the
         # two Paths compare unequal. (On a case-sensitive volume this only
@@ -796,6 +809,10 @@ def main(argv=None) -> int:
         require_avif=has_photos and args.output_format == "avif",
         require_heic=args.convert_heic and any(job.kind == "heic" for job in recognized),
         require_hardware=args.hardware,
+        require_jxl=args.jpeg_xl and any(
+            job.kind == "photo" and job.path.suffix.lower() in JPEG_EXTS
+            for job in recognized
+        ),
     )
     for name, version in capability_report.versions.items():
         log.debug("toolchain: %s: %s", name, version)
@@ -852,6 +869,7 @@ def main(argv=None) -> int:
         jobs,
         output_format=args.output_format,
         convert_live_photos=args.convert_live_photos,
+        jpeg_xl=args.jpeg_xl,
     )
 
     journal = RunJournal(root, enabled=not args.dry_run)
