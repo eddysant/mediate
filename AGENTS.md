@@ -342,6 +342,15 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   digit-dot-digit (a clock), but is *not* exempted from title-casing: the
   words around the timestamp are still tidied. Both protections work by
   sentinel substitution around the existing `[_.]+` pass.
+- **"+" is a space only in a URL-encoded name** (`_plus_as_space`):
+  browser downloads arrive as `Miami+Tv+Ppv+Events.mp4`, and the cleanup
+  used to keep every `+`. A literal `+` is real in `C++`, `Disney+`, `1+1`
+  and `Romeo + Juliet`, so the rule is narrow: the name has no whitespace
+  (once it has spaces, its `+` was typed on purpose), some `+` touches a
+  letter (so pure arithmetic stays), and only a single `+` between two
+  non-space characters goes — then digits included, since `04+08+17` is a
+  date whose spaces were encoded too. `SITE_RE` also accepts `+` as a
+  separator, or `clip+example.com` would never surface its site.
 - **A parenthesised 1900–2099 number is a year, not a counter** (`parse_stem`):
   `The Matrix (1999)` used to become `The Matrix [1]`, destroying the year.
   Only `(N)` is exempted — `[1999]` stays a tag and dash-numbers are

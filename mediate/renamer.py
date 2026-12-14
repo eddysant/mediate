@@ -85,10 +85,10 @@ COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.
 # Domain labels here exclude dashes on purpose: in filenames a dash is far
 # more likely a separator ("Nova-Quinn-Example.com") than part of a domain.
 SITE_RE = re.compile(
-    r"(?:(?<=^)|(?<=[-_.\s]))"
+    r"(?:(?<=^)|(?<=[-_.+\s]))"
     r"(?P<site>(?:[A-Za-z0-9]+\.)+"
     r"(?:com|net|org|io|co|tv|me|cc|xyz|info|biz|site|online|club))"
-    r"(?=$|[-_\s])",
+    r"(?=$|[-_+\s])",
     re.IGNORECASE,
 )
 # Camera counters: nothing human-readable to fix, leave the stem verbatim.
@@ -200,6 +200,28 @@ INITIALISM_RE = re.compile(r"^(?:[A-Za-z]\.)+[A-Za-z]?$")
 # would silently split a family emoji into three people.
 INVISIBLE_RE = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]")
 _KEEP_DOT = "\x00"
+# A "+" with something other than a space or another "+" on both sides.
+PLUS_RE = re.compile(r"(?<=[^\s+])\+(?=[^\s+])")
+
+
+def _plus_as_space(base: str) -> str:
+    """Undo URL form-encoding, where every space became "+".
+
+    "Miami+Tv+Ppv+Events" is how a browser download names "Miami Tv Ppv
+    Events". Only a name with no spaces at all is read that way — once a name
+    has spaces, its "+" was typed on purpose ("Romeo + Juliet") — and only
+    when some "+" touches a letter, so arithmetic like "1+1" stays. In an
+    encoded name every single "+" goes, digits included ("04+08+17" is a
+    date with its spaces encoded); a doubled ("C++") or trailing ("Disney+")
+    one is a word, never a gap.
+    """
+    if re.search(r"\s", base):
+        return base
+    encoded = any(
+        base[m.start() - 1].isalpha() or base[m.end()].isalpha()
+        for m in PLUS_RE.finditer(base)
+    )
+    return PLUS_RE.sub(" ", base) if encoded else base
 
 
 def clean_base(base: str) -> str:
@@ -210,6 +232,7 @@ def clean_base(base: str) -> str:
     # A date-stamped export carries a clock in its dots, so "12.30.45" must
     # not become "12 30 45" — but the words around it still get tidied.
     is_dated = bool(DATE_START_RE.match(base))
+    base = _plus_as_space(base)
     base = INITIAL_DOT_RE.sub(lambda m: m.group(1) + _KEEP_DOT, base)
     if is_dated:
         base = DIGIT_DOT_RE.sub(_KEEP_DOT, base)

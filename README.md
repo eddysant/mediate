@@ -181,6 +181,10 @@ punctuation is protected: initialisms keep their dots and are uppercased
 (`e.e. cummings` → `E.E. Cummings`) while a longer abbreviation is still a
 separator (`Mr. Smith` → `Mr Smith`), and a name beginning `YYYY-MM-DD` keeps
 the clock in its dots.
+A URL-encoded download name has its `+` signs turned back into spaces
+(`Miami+Tv+Ppv+Events.mp4` → `Miami Tv Ppv Events.mp4`). That only applies to
+a name with no spaces in which some `+` touches a letter, so `C++`, `Disney+`,
+`1+1` and `Romeo + Juliet` keep theirs.
 
 **Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [1]`,
 `Tilly-Marsh-001` → `Tilly Marsh [1]`. `Copy of X` markers join the numbering.

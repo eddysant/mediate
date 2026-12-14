@@ -78,12 +78,54 @@ class LooksRandomTests(unittest.TestCase):
             self.assertFalse(looks_random(stem), stem)
 
 
+class PlusNameTests(unittest.TestCase):
+    """URL-encoded downloads, end to end through parse_stem and the planner."""
+
+    def test_numbered_and_parenthesised_names_parse_through_plus(self):
+        p = parse_stem("Miami+Tv+Ppv+Events-5")
+        self.assertEqual((p.base, p.number), ("Miami+Tv+Ppv+Events", 5))
+        p = parse_stem("Xibal+Bar+Tulum+#+02+Ppv+In+Miami+Tv+Ppv+Events+(1)-8")
+        self.assertEqual(p.number, 8)
+        self.assertEqual(clean_base(p.base), "Xibal Bar Tulum # 02 Ppv In Miami Tv Ppv Events (1)")
+
+    def test_a_site_joined_by_plus_is_still_recognised(self):
+        p = parse_stem("holiday+clip+example.com")
+        self.assertEqual(p.site, "example.com")
+
+    def test_planner_renames_a_plus_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Miami+TV.mp4").write_bytes(b"x")
+            plans = plan_renames(root)
+            self.assertEqual([p.dst.name for p in plans], ["Miami TV.mp4"])
+
+
 class CleanBaseTests(unittest.TestCase):
     def test_title_case_and_separators(self):
         self.assertEqual(clean_base("misty vale"), "Misty Vale")
         self.assertEqual(clean_base("misty_vale"), "Misty Vale")
         self.assertEqual(clean_base("misty.vale"), "Misty Vale")
         self.assertEqual(clean_base("  misty   vale  "), "Misty Vale")
+
+    def test_url_encoded_plus_becomes_a_space(self):
+        self.assertEqual(clean_base("Miami+Tv+Ppv+Events"), "Miami Tv Ppv Events")
+        self.assertEqual(
+            clean_base("Jenny+Scordamaglia+-+Punta+Allen+Tour+2019+-+Thothub"),
+            "Jenny Scordamaglia - Punta Allen Tour 2019 - Thothub",
+        )
+        self.assertEqual(clean_base("Xibal+Bar+Tulum+#+01+Ppv"), "Xibal Bar Tulum # 01 Ppv")
+        self.assertEqual(
+            clean_base("Body+Painted+04+08+17"), "Body Painted 04 08 17"
+        )
+
+    def test_meaningful_plus_is_kept(self):
+        self.assertEqual(clean_base("C++ notes"), "C++ Notes")
+        self.assertEqual(clean_base("learning+C++"), "Learning C++")
+        self.assertEqual(clean_base("Disney+"), "Disney+")
+        self.assertEqual(clean_base("1+1"), "1+1")
+        # A name that already has spaces typed its "+" on purpose.
+        self.assertEqual(clean_base("Romeo + Juliet"), "Romeo + Juliet")
+        self.assertEqual(clean_base("rock+roll live"), "Rock+roll Live")
 
     def test_small_words_stay_lower_unless_leading(self):
         self.assertEqual(clean_base("day of the tentacle"), "Day of the Tentacle")
