@@ -186,10 +186,12 @@ A URL-encoded download name has its `+` signs turned back into spaces
 a name with no spaces in which some `+` touches a letter, so `C++`, `Disney+`,
 `1+1` and `Romeo + Juliet` keep theirs.
 
-**Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [1]`,
+**Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [2]`,
 `Tilly-Marsh-001` → `Tilly Marsh [1]`. `Copy of X` markers join the numbering.
-Every series compacts to start at 1 with gaps closed, and zero-pads once it
-reaches double digits so lexical order matches numeric order. Series are per
+A series of two or more compacts to start at 1 with gaps closed, and zero-pads
+once it reaches double digits so lexical order matches numeric order. A file
+that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
+with no gap to close, renumbering it would only lose the number. Series are per
 directory + base name + site + extension. A bare space-number (`Terminator 2`)
 is not numbering, and neither is a parenthesised year — `The Matrix (1999).mp4`
 keeps it.

@@ -384,7 +384,13 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   the largest number, so a series shrinking below 10 unpads on the next run
   and one passing 99 widens to 3. A flat width of 2 put `[100]` lexically
   between `[09]` and `[10]`, which is the one thing padding exists to
-  prevent. Numbering always compacts to start at 1.
+  prevent. A series of two or more compacts to start at 1; **a series of
+  one keeps its own number** (`_assign`). Compacting a lone `Events-5` to
+  `[1]` closed no gap and kept no order — it just threw the number away,
+  and on a batch of downloads those numbers are the only record of which
+  file was which. It is stable on re-runs (`[5]` parses back to 5), and
+  a plain twin (`Events.mp4` beside `Events-5.mp4`) still makes a series
+  of two numbered as before.
 - **Rename manifest**: every applied batch (files then folders, in execution
   order) is appended to `.mediate-renames.json` at the root; undo replays it
   reversed, so folder renames undo before the files inside them. Folder

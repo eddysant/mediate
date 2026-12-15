@@ -224,7 +224,8 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("trip (3).png")
         plan = self.plan()
         self.assertEqual(plan["trip (1).jpg"], "Trip [1].jpg")
-        self.assertEqual(plan["trip (3).png"], "Trip [1].png")
+        # Alone in its .png series, (3) keeps its number.
+        self.assertEqual(plan["trip (3).png"], "Trip [3].png")
 
     def test_dashed_name_with_dash_numbering(self):
         self.touch("Tilly-Marsh-001.jpg")
@@ -233,15 +234,40 @@ class PlanRenamesTests(unittest.TestCase):
         self.assertEqual(plan["Tilly-Marsh-001.jpg"], "Tilly Marsh [1].jpg")
         self.assertEqual(plan["Tilly-Marsh-003.jpg"], "Tilly Marsh [2].jpg")
 
-    def test_dash_number_starts_at_one(self):
+    def test_a_lone_number_keeps_its_value(self):
+        # A series of one has no gap to close: compacting it to [1] would
+        # only throw the number away ("Events-5" is download 5).
         self.touch("Wren Tally - 2.jpg")
-        self.assertEqual(self.plan(), {"Wren Tally - 2.jpg": "Wren Tally [1].jpg"})
+        self.assertEqual(self.plan(), {"Wren Tally - 2.jpg": "Wren Tally [2].jpg"})
+
+    def test_a_kept_lone_number_is_stable_on_a_rerun(self):
+        self.touch("Miami Tv Ppv Events [5].mp4")
+        self.assertEqual(self.plan(), {})
+
+    def test_a_lone_number_beside_an_unnumbered_twin_still_compacts(self):
+        # With "Events.mp4" present it is a real series of two, numbered as
+        # before: the plain file keeps its name and the other becomes [1].
+        self.touch("Events.mp4")
+        self.touch("Events-5.mp4")
+        self.assertEqual(self.plan(), {"Events-5.mp4": "Events [1].mp4"})
+
+    def test_lone_numbers_from_a_download_batch_keep_their_values(self):
+        self.touch("Miami Tv Ppv Events-5.mp4")
+        self.touch("Xibal Bar Tulum # 01 Ppv-7.mp4")
+        self.touch("Xibal Bar Tulum # 02 Ppv In Miami Tv Ppv Events (3)-10.mp4")
+        plan = self.plan()
+        self.assertEqual(plan["Miami Tv Ppv Events-5.mp4"], "Miami Tv Ppv Events [5].mp4")
+        self.assertEqual(plan["Xibal Bar Tulum # 01 Ppv-7.mp4"], "Xibal Bar Tulum # 01 Ppv [7].mp4")
+        self.assertEqual(
+            plan["Xibal Bar Tulum # 02 Ppv In Miami Tv Ppv Events (3)-10.mp4"],
+            "Xibal Bar Tulum # 02 Ppv In Miami Tv Ppv Events (3) [10].mp4",
+        )
 
     def test_website_moves_into_tag(self):
         self.touch("Nova-Quinn-Example.com-4.jpg")
         self.assertEqual(
             self.plan(),
-            {"Nova-Quinn-Example.com-4.jpg": "Nova Quinn [Example.com 1].jpg"},
+            {"Nova-Quinn-Example.com-4.jpg": "Nova Quinn [Example.com 4].jpg"},
         )
 
     def test_site_series_are_separate(self):
@@ -251,7 +277,8 @@ class PlanRenamesTests(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(plan["Nova-Quinn-Example.com-4.jpg"], "Nova Quinn [Example.com 1].jpg")
         self.assertEqual(plan["Nova-Quinn-Example.com-7.jpg"], "Nova Quinn [Example.com 2].jpg")
-        self.assertEqual(plan["Nova-Quinn-2.jpg"], "Nova Quinn [1].jpg")
+        # Alone in the site-less series, so it keeps its own number.
+        self.assertEqual(plan["Nova-Quinn-2.jpg"], "Nova Quinn [2].jpg")
 
     def test_nested_copy_markers_are_all_stripped(self):
         for stem, expected in (
@@ -381,7 +408,7 @@ class PlanRenamesTests(unittest.TestCase):
 
     def test_a_large_non_year_number_is_still_a_counter(self):
         self.touch("photo (3000).jpg")
-        self.assertEqual(self.plan(), {"photo (3000).jpg": "Photo [1].jpg"})
+        self.assertEqual(self.plan(), {"photo (3000).jpg": "Photo [3000].jpg"})
 
     def test_initialisms_keep_their_dots_and_are_uppercased(self):
         self.touch("R.E.M. concert.jpg")

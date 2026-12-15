@@ -341,7 +341,8 @@ def _tag(site: Optional[str], n: Optional[int], width: int) -> str:
 
 def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]:
     """Yield (member, final_stem): numbering compacted to start at 1, gaps
-    closed, zero-padded once the series reaches double digits."""
+    closed, zero-padded once the series reaches double digits — except a
+    lone numbered file, which keeps its own number."""
     for members in groups.values():
         plain = [m for m in members if m.parsed.number is None and not m.parsed.is_dup]
         numbered = sorted(
@@ -374,6 +375,14 @@ def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]
                     seq += 1
         else:
             assigned.extend((m, None) for m in plain)
+        if len(numbered) == 1 and not plain and not dups:
+            # A series of one has no gap to close and no order to keep, so
+            # compacting it to [1] only destroys information: "Events-5" is
+            # download 5, not the first of anything. It keeps its number.
+            only = numbered[0]
+            assigned.append((only, only.parsed.number))
+            seq = only.parsed.number + 1
+            numbered = []
         for m in numbered:
             assigned.append((m, seq))
             seq += 1
