@@ -638,6 +638,20 @@ class ApplyRenamesTests(unittest.TestCase):
             [p.name for p in self.root.iterdir()], ["misty vale (1).jpg"]
         )
 
+    def test_dry_run_logs_each_old_and_new_name(self):
+        self.touch("misty vale (1).jpg")
+        self.touch("sub/Tilly-Marsh-001.jpg")
+        plans = plan_renames(self.root)
+        with self.assertLogs("mediate", level="INFO") as logs:
+            renamed, skipped, applied = apply_renames(plans, self.root, dry_run=True)
+        self.assertEqual((renamed, skipped, applied), (2, 0, []))
+        output = "\n".join(logs.output)
+        self.assertIn("misty vale (1).jpg would rename -> Misty Vale [1].jpg", output)
+        self.assertIn(
+            f"{Path('sub', 'Tilly-Marsh-001.jpg')} would rename -> Tilly Marsh [1].jpg",
+            output,
+        )
+
     def test_undo_restores_last_batch(self):
         self.touch("misty vale (1).jpg")
         self.touch("Tilly-Marsh-001.jpg")
