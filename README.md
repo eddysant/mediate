@@ -197,7 +197,9 @@ is not numbering, and neither is a parenthesised year — `The Matrix (1999).mp4
 keeps it.
 
 **Websites** move into the tag: `Nova-Quinn-Example.com-4` →
-`Nova Quinn [Example.com 1]`.
+`Nova Quinn [Example.com 4]`. A site forms its own series, so
+`…Example.com-4` and `…Example.com-7` together become `[Example.com 1]` and
+`[Example.com 2]`.
 
 **Meaningless names** take their folder's name — GUIDs and random tokens alike:
 `Nova/ue73up.jpg` → `Nova [ue73up].jpg`.
