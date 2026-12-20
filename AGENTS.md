@@ -413,7 +413,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   straight after the ID, but tumblr puts a revision (`_r1`) between them;
   and `strip_own_size` runs on the raw stem, before `strip_release_tags`,
   so `_1280_Original` never ended in its number. It now strips
-  `_Original` itself first.
+  `_Original` itself first. Everything hosts glue on is peeled by one helper,
+  `_strip_host_suffixes`, outermost first — a cache hash (`.958f336e`,
+  `HASH_TAIL_RE`: exactly 8 hex with a letter and a digit), `_Original`,
+  then a size label — and both `strip_release_tags` and `strip_own_size`
+  call it, so the two can never disagree about what the name ends in.
 - **gfycat-style word IDs are found by their animal** (`GFY_ANIMALS`,
   `is_word_id`): `legalobedienttadpole` is adjective+adjective+animal, and
   adjectives are an open set, so the closed list — the animal — is the

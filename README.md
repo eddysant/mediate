@@ -219,7 +219,9 @@ kept whole, like a camera name. An image host's size label goes too
 end, a bare `.large`/`.medium`/`.small`/`.thumb` only right after a number, so
 `Living.Large` keeps its word. WordPress's `-scaled` goes as well
 (`Marisa-Papen-36-scaled.webp` → `Marisa Papen [36].webp`). A tumblr revision marker between the ID and the size
-does not hide the size (`tumblr_<id>_r1_1280_Original.webp` → `tumblr <id> r1.webp`). gfycat/redgifs-style IDs — two adjectives and an animal
+does not hide the size (`tumblr_<id>_r1_1280_Original.webp` → `tumblr <id> r1.webp`). A web cache's
+eight-character hex hash after a dot goes as well (`tharja p (4)_Original.958f336e.webp`
+→ `Tharja P [4].webp`); `.20240910` and `.deadbeef` are not hashes. gfycat/redgifs-style IDs — two adjectives and an animal
 run together, as in `legalobedienttadpole` or `DarkVioletInfamousTiger` — are
 removed: from inside a name it simply goes (`Jane Doe beach
 darkvioletinfamoustiger.mp4` → `Jane Doe beach.mp4`), and a file named only
