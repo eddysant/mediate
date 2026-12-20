@@ -220,6 +220,11 @@ episode number left behind becomes the tag:
 `…Example.com-4` and `…Example.com-7` together become `[Example.com 1]` and
 `[Example.com 2]`.
 
+**Video-site IDs** trailing a readable name go into brackets:
+`nhac thoa than cuc hay-u9kbMXCkgyg.mp4` → `Nhac thoa than cuc hay [u9kbMXCkgyg].mp4`.
+They are kept rather than dropped, because two downloads of one title often
+differ only by their ID.
+
 **Meaningless names** take their folder's name — GUIDs and random tokens alike:
 `Nova/ue73up.jpg` → `Nova [ue73up].jpg`.
 

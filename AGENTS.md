@@ -381,6 +381,13 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   so the name never empties. The tidy-up that collapses the leftover dots
   runs **only when something was removed** — run unconditionally it turned
   `e.e. cummings` into `e.e cummings` and broke the initialism rule.
+- **A trailing video-site ID is bracketed, not dropped**
+  (`split_trailing_id`): downloaders append YouTube's 11-character ID
+  (`Keep Cool 7onH1yCeTak`, `hay-u9kbMXCkgyg`). Dropping it would collide
+  two downloads of the same title, so it becomes `[id]`, which also makes
+  the name opaque and stable on re-runs. An 11-character token only counts
+  if it has a letter and switches letter/digit or case at least twice, so
+  `Masterpiece`, `Episode2023` and an 11-digit number stay words.
 - **"Vol"/"Volume"/"Book" before a number makes it part of the title**
   (`VOLUME_WORD_RE`): `Saga Vol-1` was `Saga Vol [1]`, a duplicate counter.
   The check is on the word directly before the dash/paren number, so
