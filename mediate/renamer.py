@@ -252,6 +252,19 @@ SIZE_LABEL_RE = re.compile(
 ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
 
 
+# A web cache's content hash after a dot: "tharja p (4)_Original.958f336e".
+# Exactly eight hex digits with a letter and a digit, so ".20240910" stays.
+HASH_TAIL_RE = re.compile(r"\.(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}$", re.IGNORECASE)
+
+
+def _strip_host_suffixes(stem: str) -> str:
+    """What hosts and photo apps glue on after the name, outermost first: a
+    cache hash, Google Photos' "_Original", a size label ("xx_large")."""
+    for pattern in (HASH_TAIL_RE, ORIGINAL_TAIL_RE, SIZE_LABEL_RE):
+        stem = pattern.sub("", stem) or stem
+    return stem
+
+
 def strip_release_tags(stem: str) -> str:
     """Remove release/encode metadata from a name.
 
@@ -265,9 +278,7 @@ def strip_release_tags(stem: str) -> str:
     # Google Photos keeps the unedited copy as "<name>_Original". Removed
     # before anything else, and without the tidy-up below, so a name that
     # has nothing else to strip keeps every dot it had.
-    stem = ORIGINAL_TAIL_RE.sub("", stem) or stem
-    # An image host's size label ("262303.xx_large") is not part of a name.
-    stem = SIZE_LABEL_RE.sub("", stem) or stem
+    stem = _strip_host_suffixes(stem)
     original = stem
     out = []
     pos = 0
@@ -573,7 +584,7 @@ def strip_own_size(stem: str, path: Path) -> Optional[str]:
     ("tumblr_<id>_500" on a 500-pixel-wide image). The file is only read
     when the name ends in such a number."""
     # "…_1280_Original": the size is only last once the suffix is off.
-    stem = ORIGINAL_TAIL_RE.sub("", stem) or stem
+    stem = _strip_host_suffixes(stem)
     m = TRAILING_SIZE_RE.match(stem)
     if not m:
         return None

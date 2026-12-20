@@ -716,6 +716,12 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("Beach 853_Original.webp").write_bytes(webp_vp8x(853, 640))
         self.assertEqual(self.plan(), {"Beach 853_Original.webp": "Beach.webp"})
 
+    def test_a_cache_hash_after_original_goes_with_it(self):
+        self.touch("tharja p (4)_Original.958f336e.webp")
+        self.assertEqual(self.plan(), {"tharja p (4)_Original.958f336e.webp": "Tharja P [4].webp"})
+        for stem in ("Party.20240910", "Clip.deadbeef", "Clip.958f336e1"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
