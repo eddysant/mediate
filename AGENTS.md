@@ -389,7 +389,18 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   two downloads of the same title, so it becomes `[id]`, which also makes
   the name opaque and stable on re-runs. An 11-character token only counts
   if it has a letter and switches letter/digit or case at least twice, so
-  `Masterpiece`, `Episode2023` and an 11-digit number stay words.
+  `Masterpiece`, `Episode2023` and an 11-digit number stay words. A
+  *leading* ID (`_drop_leading_id`, after the site is pulled out) is
+  dropped instead: names that then coincide group into one series and are
+  numbered, so nothing is overwritten. `(1080)` and the other standard
+  heights in brackets count as a release group (`BARE_HEIGHT_RE`); before,
+  a site name plus `(1080)` produced `[EPORNER.COM 1080]`.
+  A shorter scrambled token at the end (`_drop_trailing_token`, e.g.
+  `q3NUmJOI`) is dropped once the counter is off: it needs a digit and at
+  least three case switches among its letters, so `iPhone12` (two),
+  `r51com` and `S01E02` (none) survive. A trailing `(N)` equal to the
+  counter is then a repeat and goes; a different one (`Events (3)-10`)
+  stays.
 - **Random tokens are cut to 12 characters** (`_shorten_tokens`): a 64-hex
   hash in brackets identified a file no better than its first dozen and made
   the name unreadable. GUIDs lose their hyphens first. Where two tokens in
