@@ -356,7 +356,9 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   people (`venus williams 2`), and the owner wants those capitalised, while
   a name with no capital typed carries no casing to keep. Each word is
   capitalised except `SMALL_WORDS` after the first (`Ludwig van Beethoven`).
-  One typed capital anywhere, or a lower-case initialism (`e.e. cummings`),
+  One typed capital anywhere, a lower-case initialism (`e.e. cummings`),
+  or a word mixing letters and digits (an ID: `tumblr nk92gedlwl1rrq7ino1`
+  came out `Tumblr …` beside an `EXD`-carrying twin left as `tumblr …`)
   keeps the name as typed; videos never get it, since their names are the
   sentences the as-typed rule was made for. Because the old rule Title Cased whole libraries, `_assign` makes every member of a
   series take the casing of a member already in standard form; otherwise a
@@ -473,7 +475,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   `iPhone12`/`ABC123` stay, and protected camera names are skipped) and read
   a number before the counter as a set (`SET_LABEL_RE`: `x - 123 (1)`,
   `x (10) 1` → `[123 01]`, `[10 1]`; and `SET_PAIR_RE`, `x-994_98` →
-  `[994 98]`). The set rides in the site slot of the
+  `[994 98]`). An image host's size suffix after an ID
+  (`SIZE_SUFFIX_RE`, `tumblr_<id>_1280`) is dropped and the ID is then
+  kept — `_drop_trailing_token` would otherwise read it as junk, though it
+  is the only thing naming the file. The ID requirement (10+ characters
+  with letters and digits) is what keeps `Mascha_500` a counter. The set rides in the site slot of the
   tag, which is why `TAG_RE` reads it back and re-runs are stable; a
   parenthesised year is never a set. `SITE_RE`
   domain labels deliberately exclude dashes — in filenames a dash is a

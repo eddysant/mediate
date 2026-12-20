@@ -875,6 +875,18 @@ class PlanRenamesTests(unittest.TestCase):
              "Black Tie Nights S01E04 A Girl Thing 2004.mp4"},
         )
 
+    def test_an_image_size_after_an_id_is_dropped_and_not_capitalised(self):
+        self.touch("tumblr_nk92gedlwl1rrq7ino1_1280.webp")
+        self.touch("tumblr_nqbbtlEXDm1tbwzz3o1_1280.webp")
+        self.touch("Mascha_500.webp")
+        plan = self.plan()
+        self.assertEqual(plan["tumblr_nk92gedlwl1rrq7ino1_1280.webp"],
+                         "tumblr nk92gedlwl1rrq7ino1.webp")
+        self.assertEqual(plan["tumblr_nqbbtlEXDm1tbwzz3o1_1280.webp"],
+                         "tumblr nqbbtlEXDm1tbwzz3o1.webp")
+        # No ID before it: a counter, not a size.
+        self.assertEqual(plan["Mascha_500.webp"], "Mascha [500].webp")
+
     def test_initialisms_keep_their_dots(self):
         self.touch("R.E.M._concert.jpg")
         self.touch("e.e._cummings.jpg")

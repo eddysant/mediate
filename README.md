@@ -184,7 +184,8 @@ capital at all is read as a person's name and capitalised
 (`venus williams 2.webp` → `Venus Williams [2].webp`, `ludwig van beethoven`
 → `Ludwig van Beethoven`). One typed capital anywhere (`iPhone pics`,
 `Veteran destroys rookie`) keeps the name as typed, as does a lower-case
-initialism (`e.e. cummings`); videos are never capitalised, since their
+initialism (`e.e. cummings`) or a word mixing letters and digits (an ID,
+as in `tumblr nk92gedlwl1rrq7ino1`); videos are never capitalised, since their
 names are more often sentences. A series keeps the casing already on disk, so a library tidied by
 an older, Title-Casing version does not split. Extensions are lowercased;
 Unicode is NFC-normalized. Meaningful
@@ -216,7 +217,9 @@ digits glued to a word count (`pam34.webp` → `pam [34].webp`; `iPhone12` and
 all-caps codes like `ABC123` are not split), and a set number before the
 counter joins the tag (`pamela anderson - 123 (1).webp` and
 `madonna (10) 1.webp` → `pamela anderson [123 01].webp`, `madonna [10 1].webp`;
-`outside-994_98.webp` → `Outside [994 98].webp`).
+`outside-994_98.webp` → `Outside [994 98].webp`). An image host's size suffix after
+an ID is dropped (`tumblr_nk92gedlwl1rrq7ino1_1280.webp` →
+`tumblr nk92gedlwl1rrq7ino1.webp`), while `Mascha_500` stays photo 500.
 Years are never read as either number. A stray `~` at the end of a name is
 dropped.
 
