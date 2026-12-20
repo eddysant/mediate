@@ -94,6 +94,12 @@ NUM_SPACE_RE = re.compile(
 )
 # Letters with digits glued on: "pam34". Letters lower case or capitalised
 # only, so "iPhone12" and an all-caps code ("ABC123") are not split.
+# On a still, a dash-counter after a year that follows a word: "treats
+# magazine october 2011-1" is photo 1 of that issue. "2023-01" (a padded
+# month) and "2023-01-05" stay dates.
+NUM_YEAR_DASH_RE = re.compile(
+    r"^(?P<base>.*[^\W\d_][\s_-]+(?:19|20)\d\d)[-–](?P<n>(?!0\d$)\d{1,4})$"
+)
 NUM_GLUED_RE = re.compile(r"^(?P<base>[A-Za-z][a-z]+)(?P<n>\d{1,4})$")
 # A set number before the counter: "pamela anderson - 123 (1)",
 # "madonna (10) 1".
@@ -675,7 +681,7 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
             patterns = (NUM_PAREN_RE, NUM_DASH_RE, NUM_DASH_CODE_RE)
             # Camera and screenshot names ("IMG_1234") are counters already.
             if still and not (PROTECTED_RE.match(stem) or NO_CLEAN_RE.match(stem)):
-                patterns += (NUM_SPACE_RE, NUM_GLUED_RE)
+                patterns += (NUM_SPACE_RE, NUM_GLUED_RE, NUM_YEAR_DASH_RE)
             for pattern in patterns:
                 m = pattern.match(stem)
                 if m:

@@ -761,6 +761,16 @@ class PlanRenamesTests(unittest.TestCase):
                           ("She is 5'11", "She is 5'11"), ("'Piove'", "Piove")):
             self.assertEqual(clean_base(raw), want, raw)
 
+    def test_a_dash_counter_after_a_year_on_a_still(self):
+        self.touch("stephanie-corneliussen-tony-kelly-treats-magazine-2-october-2011-1.webp")
+        self.assertEqual(self.plan(), {
+            "stephanie-corneliussen-tony-kelly-treats-magazine-2-october-2011-1.webp":
+                "Stephanie Corneliussen Tony Kelly Treats Magazine 2 October 2011 [1].webp",
+        })
+        for stem in ("Party 2023-01", "Party 2023-01-05", "2011-1"):
+            self.assertIsNone(parse_stem(stem, still=True).number, stem)
+        self.assertIsNone(parse_stem("Clip 2011-1").number)  # videos: unchanged
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
