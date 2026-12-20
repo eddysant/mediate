@@ -99,6 +99,97 @@ PROTECTED_RE = re.compile(
 NO_CLEAN_RE = re.compile(r"^(?:screen ?shot|screenshot|whatsapp)", re.IGNORECASE)
 DATE_START_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
+# Release/encode tags. A token only counts as a whole word: its neighbours
+# must be separators, brackets or the ends of the name, so "Hevcraft" and
+# "1080px" are left alone.
+_W_START = r"(?<![A-Za-z0-9])"
+_W_END = r"(?![A-Za-z0-9])"
+# Source and codec markers. In a scene name ("Title.2019.1080p.BluRay.x264-GRP")
+# everything from the first of these on is release metadata, so the name is
+# cut there. "xxx" is treated the same way: in "Title - xXx.KTR.ss" it opens
+# the scene tag, and it is never wanted in a cleaned name.
+RELEASE_CUT_RE = re.compile(
+    _W_START
+    + r"(?:blu-?ray|bdrip|brrip|bdremux|remux|dvdrip|dvdscr|dvd5|dvd9|webrip|web-?dl"
+    r"|hdtv|hdrip|x26[45]|h\.?26[45]|hevc|xvid|divx|xxx)"
+    + _W_END,
+    re.IGNORECASE,
+)
+# Removed wherever they stand, without cutting what follows: a resolution can
+# sit in the middle of a name that carries on afterwards.
+RELEASE_DROP_RE = re.compile(
+    _W_START
+    + r"(?:\d{3,4}x\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd"
+    r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?)"
+    + _W_END,
+    re.IGNORECASE,
+)
+# Audio and encode details that only ever appear inside a release group.
+RELEASE_DETAIL_RE = re.compile(
+    _W_START
+    + r"(?:aac|ac3|e-?ac3|dts(?:-?hd)?|truehd|flac|opus|mp3|dd[p+]?\d?(?:\.\d)?"
+    r"|\d{1,2}bit|10-?bit|hdr(?:10)?)(?:x\d)?"
+    + _W_END,
+    re.IGNORECASE,
+)
+BRACKET_GROUP_RE = re.compile(r"[\(\[][^\(\)\[\]]*[\)\]]")
+# What may follow a removed release group as the encoder's own name:
+# glued straight on ("(Dual Audio)sxales") or after a dash ("(720p) - GRP").
+RELEASE_GROUP_TAIL_RE = re.compile(r"^(?:[A-Za-z0-9]+|\s*-\s*[A-Za-z0-9.]+)$")
+# "Vol 1", "Volume 1", "Book 1": the number is part of the title, not a
+# position in a series of duplicates.
+VOLUME_WORD_RE = re.compile(r"(?:^|[\s_.-])(?:vol|volume|book)[\s_.]*$", re.IGNORECASE)
+
+
+def _is_release_group(content: str) -> bool:
+    return bool(
+        RELEASE_CUT_RE.search(content)
+        or RELEASE_DROP_RE.search(content)
+        or RELEASE_DETAIL_RE.search(content)
+    )
+
+
+def strip_release_tags(stem: str) -> str:
+    """Remove release/encode metadata from a name.
+
+    Bracketed groups that describe the encode ("(DVDRip 720x480p x265 HEVC)",
+    "(Dual Audio)", "[1080p]") go whole, along with an encoder name glued on
+    after them. In the rest, the first source/codec marker cuts the name
+    (scene names put the title first and the tags after), and resolutions and
+    subtitle/audio labels are dropped wherever they are. A marker at the very
+    start is dropped rather than cut at, so the name never empties.
+    """
+    original = stem
+    out = []
+    pos = 0
+    tail_from = None
+    for m in BRACKET_GROUP_RE.finditer(stem):
+        if _is_release_group(m.group(0)[1:-1]):
+            out.append(stem[pos:m.start()])
+            pos = m.end()
+            tail_from = pos
+    rest = stem[pos:]
+    if tail_from is not None and RELEASE_GROUP_TAIL_RE.match(rest):
+        rest = ""
+    stem = "".join(out) + rest
+
+    while True:
+        m = RELEASE_CUT_RE.search(stem)
+        if not m:
+            break
+        if stem[: m.start()].strip(" ._-"):
+            stem = stem[: m.start()]
+            break
+        stem = stem[m.end():]
+    stem = RELEASE_DROP_RE.sub(" ", stem)
+    if stem == original:
+        return original  # nothing release-like: leave every dot where it was
+    # Only now tidy what the removals left behind ("Title .2019", "( )").
+    stem = re.sub(r"\(\s*\)|\[\s*\]", " ", stem)
+    stem = re.sub(r"[ ._]{2,}", " ", stem)
+    return stem.strip(" ._-–") or original
+
+
 SMALL_WORDS = {
     "a", "an", "and", "as", "at", "but", "by", "de", "del", "der", "di",
     "for", "in", "la", "le", "nor", "of", "on", "or", "the", "to",
@@ -145,6 +236,7 @@ def parse_stem(stem: str) -> ParsedName:
             break
         stem = m.group("base")
         dup = True
+    stem = strip_release_tags(stem)
     number: Optional[int] = None
     site: Optional[str] = None
     m = TAG_RE.match(stem)
@@ -166,6 +258,10 @@ def parse_stem(stem: str) -> ParsedName:
                     candidate = int(m.group("n"))
                     if pattern is NUM_PAREN_RE and candidate in YEAR_RANGE:
                         break  # a year: leave it in the name
+                    if VOLUME_WORD_RE.search(m.group("base")):
+                        # "Saga Vol-1" is volume one, not duplicate one.
+                        stem = f"{m.group('base').rstrip(' _.')} {m.group('n')}"
+                        break
                     number = candidate
                     stem = m.group("base")
                     break
@@ -432,7 +528,7 @@ def plan_renames(
             # "My Holiday Photos" while the files inside still read
             # "my_holiday_photos [<guid>]".
             raw_folder = path.parent.name
-            folder = clean_base(raw_folder) or raw_folder or "media"
+            folder = clean_base(strip_release_tags(raw_folder)) or raw_folder or "media"
             finalize(path, f"{folder} [{stem.lower() if GUID_RE.match(stem) else stem}]", ext)
             continue
         parsed = parse_stem(stem)
@@ -500,9 +596,10 @@ def plan_folder_renames(root: Path, exclude: Iterable[Path] = ()) -> List[Rename
         dirs.extend(Path(dirpath) / d for d in dirnames)
     plans = []
     for d in sorted(dirs, key=lambda p: len(p.parts), reverse=True):
-        if BRACKET_TAIL_RE.search(d.name):
+        name = strip_release_tags(d.name)
+        if BRACKET_TAIL_RE.search(name):
             continue
-        cleaned = clean_base(d.name)
+        cleaned = clean_base(name)
         if cleaned and cleaned != d.name:
             plans.append(Rename(d, d.with_name(cleaned)))
     return plans

@@ -355,6 +355,23 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   `The Matrix (1999)` used to become `The Matrix [1]`, destroying the year.
   Only `(N)` is exempted — `[1999]` stays a tag and dash-numbers are
   unaffected — so ordinary `photo (1)` duplicates still fold.
+- **Release tags are stripped before numbering is parsed**
+  (`strip_release_tags`, run at the top of `parse_stem` and on folder
+  names): otherwise `La Blue Girl - 01 (DVDRip … x265 HEVC)(Dual Audio)sxales`
+  hides its episode number behind the group and only gets its dots turned
+  to spaces. Three token classes, because they need different handling: a
+  source/codec marker (`BluRay`, `x264`, `HEVC`, `xxx`) *cuts* the rest of
+  the name, since scene names put the title first; a resolution or
+  subtitle/audio label is *dropped* in place, since it can sit mid-title;
+  audio/encode details (`AAC`, `FLACx2`, `10bit`) only count inside a
+  bracketed group. A marker at the very start is dropped instead of cut at,
+  so the name never empties. The tidy-up that collapses the leftover dots
+  runs **only when something was removed** — run unconditionally it turned
+  `e.e. cummings` into `e.e cummings` and broke the initialism rule.
+- **"Vol"/"Volume"/"Book" before a number makes it part of the title**
+  (`VOLUME_WORD_RE`): `Saga Vol-1` was `Saga Vol [1]`, a duplicate counter.
+  The check is on the word directly before the dash/paren number, so
+  `Saga Vol 1 (2)` still reads the `(2)` as a counter.
 - **Hyphens between capitalised words are deliberately NOT protected**: once
   numbering is stripped, `Anne-Marie` is structurally identical to
   `Tilly-Marsh`, and dash-as-separator is the common case. Keeping them would
