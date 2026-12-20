@@ -479,7 +479,13 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   (`SIZE_SUFFIX_RE`, `tumblr_<id>_1280`) is dropped and the ID is then
   kept — `_drop_trailing_token` would otherwise read it as junk, though it
   is the only thing naming the file. The ID requirement (10+ characters
-  with letters and digits) is what keeps `Mascha_500` a counter. The set rides in the site slot of the
+  with letters and digits) is what keeps `Mascha_500` a counter.
+  The stronger evidence is the file itself (`strip_own_size`): a trailing
+  3–4 digit number equal to its width or height goes, whatever the name
+  before it. `_image_dimensions` reads PNG/GIF/JPEG/WebP headers directly
+  (no decode, no subprocess); video falls back to one ffprobe. The read
+  happens only for names ending in such a number, so a 50k-file plan does
+  not open 50k files. The ID left before it is kept, as with the list rule. The set rides in the site slot of the
   tag, which is why `TAG_RE` reads it back and re-runs are stable; a
   parenthesised year is never a set. `SITE_RE`
   domain labels deliberately exclude dashes — in filenames a dash is a

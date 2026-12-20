@@ -402,7 +402,77 @@ def _drop_trailing_token(stem: str) -> str:
     return stem
 
 
-def parse_stem(stem: str, still: bool = False) -> ParsedName:
+# A trailing number that may be the file's own width or height.
+TRAILING_SIZE_RE = re.compile(r"^(?P<base>.*?\S)[\s_-]+(?P<n>\d{3,4})$")
+
+
+def _image_dimensions(path: Path) -> Optional[Tuple[int, int]]:
+    """Width and height from a PNG, GIF, JPEG or WebP header, without
+    decoding; None for anything else or anything unreadable."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(32)
+            if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+                return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+            if head[:6] in (b"GIF87a", b"GIF89a"):
+                return int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                chunk = head[12:16]
+                if chunk == b"VP8X":
+                    return (int.from_bytes(head[24:27], "little") + 1,
+                            int.from_bytes(head[27:30], "little") + 1)
+                if chunk == b"VP8L" and head[20] == 0x2F:
+                    bits = int.from_bytes(head[21:25], "little")
+                    return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+                if chunk == b"VP8 " and head[23:26] == b"\x9d\x01\x2a":
+                    return (int.from_bytes(head[26:28], "little") & 0x3FFF,
+                            int.from_bytes(head[28:30], "little") & 0x3FFF)
+                return None
+            if head[:2] == b"\xff\xd8":
+                fh.seek(2)
+                while True:
+                    marker = fh.read(4)
+                    if len(marker) < 4 or marker[0] != 0xFF:
+                        return None
+                    kind, length = marker[1], int.from_bytes(marker[2:4], "big")
+                    if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+                        sof = fh.read(5)
+                        return int.from_bytes(sof[3:5], "big"), int.from_bytes(sof[1:3], "big")
+                    fh.seek(length - 2, os.SEEK_CUR)
+    except OSError:
+        return None
+    return None
+
+
+def media_dimensions(path: Path) -> Optional[Tuple[int, int]]:
+    """A still's header dimensions, else the first video stream's via
+    ffprobe. None when neither can tell."""
+    dims = _image_dimensions(path)
+    if dims or path.suffix.lower() not in (VIDEO_EXTS | MP4_EXTS) or not shutil.which("ffprobe"):
+        return dims
+    proc = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height", "-of", "csv=p=0:s=x", str(path)],
+        capture_output=True, text=True,
+    )
+    m = re.fullmatch(r"(\d+)x(\d+)", proc.stdout.strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def strip_own_size(stem: str, path: Path) -> Optional[str]:
+    """Drop a trailing number that is the file's own width or height
+    ("tumblr_<id>_500" on a 500-pixel-wide image). The file is only read
+    when the name ends in such a number."""
+    m = TRAILING_SIZE_RE.match(stem)
+    if not m:
+        return None
+    dims = media_dimensions(path)
+    if dims and int(m.group("n")) in dims:
+        return m.group("base")
+    return None
+
+
+def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> ParsedName:
     """Split a stem into base, number, copy marker and site.
 
     ``still`` is for still images, where a bare trailing space-number is a
@@ -420,7 +490,7 @@ def parse_stem(stem: str, still: bool = False) -> ParsedName:
         dup = True
     stem = strip_release_tags(stem)
     m = SIZE_SUFFIX_RE.match(stem)
-    sized = bool(m)
+    sized = bool(m) or keep_token
     if m:
         stem = m.group("base")
     number: Optional[int] = None
@@ -846,7 +916,9 @@ def plan_renames(
             if cleaned:
                 finalize(path, f"{cleaned} [{video_id}]", ext)
                 continue
-        parsed = parse_stem(stem, still=ext in STILL_EXTS)
+        own_size = strip_own_size(stem, path)
+        parsed = parse_stem(own_size or stem, still=ext in STILL_EXTS,
+                            keep_token=own_size is not None)
         if parsed.opaque:
             if path.suffix != ext:  # already standardized: extension case only
                 plans.append(Rename(path, path.with_name(stem + ext)))
