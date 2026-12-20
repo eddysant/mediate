@@ -135,8 +135,11 @@ SITE_RE = re.compile(
 )
 # Camera counters: nothing human-readable to fix, leave the stem verbatim.
 PROTECTED_RE = re.compile(
-    r"^(?:IMG|DSC[NF]?|MVI|VID|PXL|GOPR|PANO|DJI)[-_]?E?\d+(?:[-_]\d+)*$", re.IGNORECASE
+    r"^(?:(?:IMG|DSC[NF]?|MVI|VID|PXL|GOPR|PANO|DJI)[-_]?E?\d+(?:[-_]\d+)*"
+    # A pixiv download: artwork ID and page ("98393712_p0").
+    r"|\d{5,}_p\d+)$", re.IGNORECASE
 )
+PIXIV_RE = re.compile(r"^\d{5,}_p\d+$", re.IGNORECASE)
 # Names whose dots/format are meaningful (timestamps): skip word cleanup.
 NO_CLEAN_RE = re.compile(r"^(?:screen ?shot|screenshot|whatsapp)", re.IGNORECASE)
 DATE_START_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -385,7 +388,11 @@ def _drop_leading_id(stem: str) -> str:
     series rather than overwriting it, so nothing can be lost.
     """
     m = LEADING_ID_RE.match(stem)
-    if m and _looks_like_id(m.group("id")) and any(c.isalpha() for c in m.group("rest")):
+    # "98393712_p0" is eleven characters too, but it is a pixiv artwork and
+    # page: dropping it left only "Original", and a folder of them became
+    # one "Original [N]" series.
+    if (m and _looks_like_id(m.group("id")) and not PIXIV_RE.match(m.group("id"))
+            and any(c.isalpha() for c in m.group("rest"))):
         return m.group("rest")
     return stem
 
