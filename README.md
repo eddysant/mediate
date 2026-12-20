@@ -177,7 +177,13 @@ mediate ~/Pictures/Library --apply-plan plan.json
 collapses; casing is kept exactly as typed — nothing is capitalised or
 lowercased — except small words like "of" written in Title Case after the
 first word, which are lowered (`Belladonna.Of.Sadness` → `Belladonna of
-Sadness`). A series keeps the casing already on disk, so a library tidied by
+Sadness`). One exception, for still images only: a name typed with no
+capital at all is read as a person's name and capitalised
+(`venus williams 2.webp` → `Venus Williams [2].webp`, `ludwig van beethoven`
+→ `Ludwig van Beethoven`). One typed capital anywhere (`iPhone pics`,
+`Veteran destroys rookie`) keeps the name as typed, as does a lower-case
+initialism (`e.e. cummings`); videos are never capitalised, since their
+names are more often sentences. A series keeps the casing already on disk, so a library tidied by
 an older, Title-Casing version does not split. Extensions are lowercased;
 Unicode is NFC-normalized. Meaningful
 punctuation is protected: initialisms keep their dots (`e.e._cummings` →

@@ -507,7 +507,11 @@ def _plus_as_space(base: str) -> str:
     return PLUS_RE.sub(" ", base) if encoded else base
 
 
-def clean_base(base: str) -> str:
+def clean_base(base: str, still: bool = False) -> str:
+    """Tidy separators and casing. ``still`` (a still image) also capitalises
+    a name typed entirely in lower case: photo sets are named after people
+    ("venus williams 2"), and a name with no capital typed at all has no
+    casing to keep."""
     base = unicodedata.normalize("NFC", base)
     base = INVISIBLE_RE.sub("", base)
     if PROTECTED_RE.match(base) or NO_CLEAN_RE.match(base):
@@ -537,8 +541,13 @@ def clean_base(base: str) -> str:
     # which is mechanical capitalisation, never intent. "OF" in capitals
     # and a leading "The" are left alone.
     first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
+    # A lower-case initialism ("e.e. cummings") is lower case on purpose.
+    capitalise = (still and not any(c.isupper() for c in base)
+                  and not any(INITIALISM_RE.match(w) for w in words))
     for i, word in enumerate(words):
-        if (
+        if capitalise and word[:1].isalpha() and (i == first or word not in SMALL_WORDS):
+            out.append(word[0].upper() + word[1:])
+        elif (
             i > first
             and word.lower() in SMALL_WORDS
             and word[:1].isupper() and word[1:].islower()
@@ -782,7 +791,7 @@ def plan_renames(
             # them collide. The bracket also marks the name as settled, so a
             # re-run leaves it alone.
             base, video_id = trailing
-            cleaned = clean_base(strip_release_tags(base))
+            cleaned = clean_base(strip_release_tags(base), still=ext in STILL_EXTS)
             if cleaned:
                 finalize(path, f"{cleaned} [{video_id}]", ext)
                 continue
@@ -791,7 +800,7 @@ def plan_renames(
             if path.suffix != ext:  # already standardized: extension case only
                 plans.append(Rename(path, path.with_name(stem + ext)))
             continue
-        cleaned = clean_base(parsed.base)
+        cleaned = clean_base(parsed.base, still=ext in STILL_EXTS)
         if not cleaned:
             continue
         member = _Member(path, stem, parsed, cleaned, ext)

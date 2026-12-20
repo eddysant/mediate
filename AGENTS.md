@@ -350,7 +350,14 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   `Vol`/`Part` label, not an initialism. The one correction is a small
   word in Title Case after the first word (`Belladonna.Of.Sadness`), lowered
   because that capital is mechanical; `OF` in capitals and a leading `The`
-  are left alone. Because the old rule Title Cased whole libraries, `_assign` makes every member of a
+  are left alone. The exception is a **still image whose name has no
+  capital at all** (`clean_base(still=True)`): photo sets are named after
+  people (`venus williams 2`), and the owner wants those capitalised, while
+  a name with no capital typed carries no casing to keep. Each word is
+  capitalised except `SMALL_WORDS` after the first (`Ludwig van Beethoven`).
+  One typed capital anywhere, or a lower-case initialism (`e.e. cummings`),
+  keeps the name as typed; videos never get it, since their names are the
+  sentences the as-typed rule was made for. Because the old rule Title Cased whole libraries, `_assign` makes every member of a
   series take the casing of a member already in standard form; otherwise a
   new `misty vale (3)` would land as `misty vale [3]` beside `Misty Vale [1]`.
 - **"+" is a space only in a URL-encoded name** (`_plus_as_space`):
