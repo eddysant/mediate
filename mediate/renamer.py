@@ -97,6 +97,12 @@ NUM_GLUED_RE = re.compile(r"^(?P<base>[A-Za-z][a-z]+)(?P<n>\d{1,4})$")
 SET_LABEL_RE = re.compile(
     r"^(?P<base>.*?[^\s\d])(?:[ ]+[-–][ ]+(?P<dash>\d{1,6})|[ ]*\((?P<paren>\d{1,6})\))$"
 )
+# An image host's size suffix after an ID: "tumblr_nk92gedlwl1rrq7ino1_1280".
+# Only after a long letters-and-digits token, so "Mascha_500" stays photo 500.
+SIZE_SUFFIX_RE = re.compile(
+    r"^(?P<base>.*?(?:^|[\s_.-])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,})"
+    r"_(?:75|100|250|400|480|500|540|640|720|1080|1280|1920|2048)$"
+)
 # A dash, then a set number and a counter joined by "_": "outside-994_98".
 SET_PAIR_RE = re.compile(r"^(?P<base>.*?[^\s\d_-])[ ]*[-–][ ]*(?P<set>\d{1,6})_(?P<n>\d{1,4})$")
 STILL_EXTS = PHOTO_EXTS | HEIC_EXTS | {".webp", ".avif", ".jxl"}
@@ -413,6 +419,10 @@ def parse_stem(stem: str, still: bool = False) -> ParsedName:
         stem = m.group("base")
         dup = True
     stem = strip_release_tags(stem)
+    m = SIZE_SUFFIX_RE.match(stem)
+    sized = bool(m)
+    if m:
+        stem = m.group("base")
     number: Optional[int] = None
     site: Optional[str] = None
     m = TAG_RE.match(stem)
@@ -478,7 +488,9 @@ def parse_stem(stem: str, still: bool = False) -> ParsedName:
             site = m.group("site")
             stem = stem[: m.start("site")] + stem[m.end("site"):]
     stem = _drop_leading_id(stem)
-    stem = _drop_trailing_token(stem)
+    if not sized:
+        # A host's ID before a size suffix is the file's identity, not junk.
+        stem = _drop_trailing_token(stem)
     if number is not None:
         # "Swetie (5) q3NUmJOI-5": once the token is gone the "(5)" only
         # repeats the counter. A different number ("Events (3)-10") is kept.
@@ -578,8 +590,11 @@ def clean_base(base: str, still: bool = False) -> str:
     # and a leading "The" are left alone.
     first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
     # A lower-case initialism ("e.e. cummings") is lower case on purpose.
+    # Nor is a name carrying an ID ("tumblr nk92gedlwl1rrq7ino1") a person's.
     capitalise = (still and not any(c.isupper() for c in base)
-                  and not any(INITIALISM_RE.match(w) for w in words))
+                  and not any(INITIALISM_RE.match(w) for w in words)
+                  and not any(any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
+                              for w in words))
     for i, word in enumerate(words):
         if capitalise and word[:1].isalpha() and (i == first or word not in SMALL_WORDS):
             out.append(word[0].upper() + word[1:])
