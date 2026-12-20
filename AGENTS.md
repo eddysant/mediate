@@ -388,6 +388,14 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   the name opaque and stable on re-runs. An 11-character token only counts
   if it has a letter and switches letter/digit or case at least twice, so
   `Masterpiece`, `Episode2023` and an 11-digit number stay words.
+- **Random tokens are cut to 12 characters** (`_shorten_tokens`): a 64-hex
+  hash in brackets identified a file no better than its first dozen and made
+  the name unreadable. GUIDs lose their hyphens first. Where two tokens in
+  one folder share those 12, *just those* are lengthened to the first
+  character that differs (compared case-folded, for APFS) rather than
+  numbered, since numbering would throw away the part that tells them apart.
+  The random check runs on the name *after* `strip_release_tags`, which
+  drops `watermark(ed)`, or `<hash>_watermarked` would not read as random.
 - **"Vol"/"Volume"/"Book" before a number makes it part of the title**
   (`VOLUME_WORD_RE`): `Saga Vol-1` was `Saga Vol [1]`, a duplicate counter.
   The check is on the word directly before the dash/paren number, so

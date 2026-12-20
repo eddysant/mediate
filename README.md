@@ -226,7 +226,10 @@ They are kept rather than dropped, because two downloads of one title often
 differ only by their ID.
 
 **Meaningless names** take their folder's name — GUIDs and random tokens alike:
-`Nova/ue73up.jpg` → `Nova [ue73up].jpg`.
+`Nova/ue73up.jpg` → `Nova [ue73up].jpg`. A long token is cut to 12 characters
+(`Folder/15bf4a6e135d…fc685_watermarked.mp4` → `Folder [15bf4a6e135d].mp4`),
+lengthened only where two in one folder would otherwise match. Noise such as
+`watermarked` is dropped first.
 
 **Left verbatim** — camera counters (`IMG_1234`, `DSC_0001`, `PXL_…`) and
 screenshot/WhatsApp names, where the dots and digits are data. Names already
