@@ -469,7 +469,8 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   `16_CF3-1` → `16 CF3 [1]`), where the word before the dash has a letter,
   so a pure digit run (`2023-01`, `IMG_1234`, `Terminator 2`) never counts; a bare space-number (`Terminator 2`) is not numbering
   except on a still image (`STILL_EXTS`, `parse_stem(still=True)`), where
-  photo sets are named `rosie 2` or `Mascha_035` (underscore too, but
+  photo sets are named `rosie 2`, `Mascha_035` or `playboy 2009 10` (a
+  year is the one number the counter may follow; `2023 01 05` stays a date) (underscore too, but
   never on a `PROTECTED_RE`/`NO_CLEAN_RE` name such as `IMG_1234`). Stills also split glued digits
   (`NUM_GLUED_RE`, `pam34` — letters lower or capitalised only, so
   `iPhone12`/`ABC123` stay, and protected camera names are skipped) and read

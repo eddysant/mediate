@@ -88,7 +88,10 @@ NUM_DASH_CODE_RE = re.compile(
     r"[ ]*[-–][ ]*(?P<n>\d+)$"
 )
 # A bare number after a space: a counter only for still images (parse_stem).
-NUM_SPACE_RE = re.compile(r"^(?P<base>.*[^\s\d_])[\s_]+(?P<n>\d{1,4})$")
+# The word before may also be a year: "playboy 2009 10" is photo 10 of 2009.
+NUM_SPACE_RE = re.compile(
+    r"^(?P<base>.*(?:[^\s\d_]|(?<![^\s_])(?:19|20)\d\d))[\s_]+(?P<n>\d{1,4})$"
+)
 # Letters with digits glued on: "pam34". Letters lower case or capitalised
 # only, so "iPhone12" and an all-caps code ("ABC123") are not split.
 NUM_GLUED_RE = re.compile(r"^(?P<base>[A-Za-z][a-z]+)(?P<n>\d{1,4})$")
