@@ -286,6 +286,15 @@ class StripReleaseTagsTests(unittest.TestCase):
             self.assertEqual(strip_release_tags(stem), want, stem)
         self.assertEqual(strip_release_tags("Jane Doe onlyfans.com"), "Jane Doe onlyfans.com")
 
+    def test_compressor_retina_and_format_suffixes_are_dropped(self):
+        for stem, want in (("Jane beach-min", "Jane beach"), ("Jane beach-optimized", "Jane beach"),
+                           ("Jane beach_compressed", "Jane beach"), ("Jane beach@2x", "Jane beach"),
+                           ("Jane beach-f137", "Jane beach"), ("Jane beach 4K60", "Jane beach"),
+                           ("Jane beach 1080p60", "Jane beach"), ("Jane beach [SPOILER]", "Jane beach")):
+            self.assertEqual(strip_release_tags(stem), want, stem)
+        for stem in ("Abs 5-min", "Ferrari-F430", "Ferrari-f40", "Living.Large", "Admin"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
     def test_scene_labels_before_the_codec_go_with_it(self):
         # "DANISH" and "WEB" sit between the title and the H264 marker.
         self.assertEqual(
@@ -770,6 +779,41 @@ class PlanRenamesTests(unittest.TestCase):
         for stem in ("Party 2023-01", "Party 2023-01-05", "2011-1"):
             self.assertIsNone(parse_stem(stem, still=True).number, stem)
         self.assertIsNone(parse_stem("Clip 2011-1").number)  # videos: unchanged
+
+    def test_windows_copies_join_the_series(self):
+        self.touch("Jane beach.jpg")
+        self.touch("Jane beach - Copy (2).jpg")
+        self.touch("Copy (3) of Jane beach.jpg")
+        self.touch("Jane beach (1) (1).jpg")
+        plan = self.plan()
+        self.assertEqual(sorted(plan.values()),
+                         ["Jane beach [1].jpg", "Jane beach [2].jpg", "Jane beach [3].jpg"])
+        self.assertNotIn("Jane beach.jpg", plan)
+
+    def test_a_paren_pair_is_still_a_set_after_a_dash(self):
+        p = parse_stem("pamela anderson - 123 (1)", still=True)
+        self.assertEqual((p.base, p.site, p.number), ("pamela anderson", "123", 1))
+
+    def test_instagram_downloads_take_the_folder_name(self):
+        self.touch("Jane/123456789_1234567890123456_1234567890123456789_n.jpg")
+        self.assertEqual(self.plan(), {
+            "123456789_1234567890123456_1234567890123456789_n.jpg": "Jane.jpg"})
+
+    def test_twitter_size_extensions_are_fixed(self):
+        self.touch("jane beach.jpg_large")
+        self.touch("jane sun.PNG_orig")
+        self.touch("Jane moon.JPG-orig.jpg")
+        self.touch("notes.txt_large")
+        self.assertEqual(self.plan(), {
+            "jane beach.jpg_large": "Jane Beach.jpg",
+            "jane sun.PNG_orig": "Jane Sun.png",
+            "Jane moon.JPG-orig.jpg": "Jane moon.jpg",
+        })
+
+    def test_url_encoded_names_are_decoded(self):
+        self.touch("Jane%20beach%20day.jpg")
+        self.touch("Jane beach 100%25.jpg")
+        self.assertEqual(self.plan(), {"Jane%20beach%20day.jpg": "Jane beach day.jpg"})
 
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")

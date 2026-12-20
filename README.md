@@ -229,7 +229,15 @@ eight-character hex hash after a dot goes as well (`tharja p (4)_Original.958f33
 the file a conversion was made from (`beach day.jpg.webp` → `Beach Day.webp`,
 `CD8B3329.JPG.<md5>.webp` → `<folder> [CD8B3329].webp`, its random name
 handled like any other); `.20240910` and `.deadbeef` are not hashes, and only
-media extensions count, so `holiday.photo` keeps its ending. gfycat/redgifs-style IDs — two adjectives and an animal
+media extensions count, so `holiday.photo` keeps its ending. Compressor and retina suffixes go
+(`-min`, `-optimized`, `_compressed`, `@2x`; `5-min` keeps its minutes), as do
+youtube-dl format codes (`-f137`), frame rates on a resolution (`4K60`,
+`1080p60`) and `[SPOILER]`. Twitter's `photo.jpg_large`/`.jpg_orig` gets its real
+extension back (and is converted on the next run), an Instagram/Facebook
+download (`<id>_<id>_<id>_n.jpg`) takes its folder's name like any random
+name, and a URL-encoded name is decoded (`Jane%20beach%20day.jpg` →
+`Jane beach day.jpg`). Windows copies join the series like Finder's:
+`X - Copy (2)`, `Copy (2) of X` and `X (1) (1)`. gfycat/redgifs-style IDs — two adjectives and an animal
 run together, as in `legalobedienttadpole` or `DarkVioletInfamousTiger` — are
 removed: from inside a name it simply goes (`Jane Doe beach
 darkvioletinfamoustiger.mp4` → `Jane Doe beach.mp4`), and a file named only
