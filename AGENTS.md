@@ -447,6 +447,12 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   end** (`MID_COUNTER_RE`), consulted only when nothing at the end counted:
   `Name (48) - 'Piove' (2022)` ends in a year, so the trailing patterns
   find nothing, and the `(48)` was left mid-name. A year in that slot stays.
+- **A dash-counter after a year counts on a still** (`NUM_YEAR_DASH_RE`):
+  `…-october-2011-1` was left as `October 2011-1`, because a dash-number
+  needs a non-digit before the dash — the rule that keeps `2023-01-05` a
+  date. The year must follow a word, and a zero-padded `-01`…`-09` after it
+  is a month (`Party 2023-01`), so dates survive; videos are unchanged,
+  like the space form (`playboy 2009 10`) it mirrors.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,
