@@ -217,7 +217,8 @@ it becomes `IMG_1234 [1].jpg` instead, so neither is overwritten. A pixiv downlo
 kept whole, like a camera name. An image host's size label goes too
 (`262303.xx_large.webp` → `262303.webp`): `x_large`/`xx_small` anywhere at the
 end, a bare `.large`/`.medium`/`.small`/`.thumb` only right after a number, so
-`Living.Large` keeps its word. A repeated duplicate marker
+`Living.Large` keeps its word. WordPress's `-scaled` goes as well
+(`Marisa-Papen-36-scaled.webp` → `Marisa Papen [36].webp`). A repeated duplicate marker
 left in front of the counter goes (`Clip-1 (1)-005` → `Clip [5]`). Nor, on a video, is a
 spaced dash before a number of three or more digits without padding:
 `eva green - 300.mp4` is the film *300* (`Show - 01` and `Events-300` still

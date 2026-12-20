@@ -269,9 +269,11 @@ class StripReleaseTagsTests(unittest.TestCase):
     def test_an_image_host_size_label_is_dropped(self):
         for stem, want in (("262303.xx_large", "262303"), ("262303.large", "262303"),
                            ("Beach x-large", "Beach"), ("262303_thumb", "262303"),
-                           ("262303.xx_large_Original", "262303")):
+                           ("262303.xx_large_Original", "262303"),
+                           ("Marisa-Papen-36-scaled", "Marisa-Papen-36")):
             self.assertEqual(strip_release_tags(stem), want, stem)
-        for stem in ("Living.Large", "Small", "Think Big Not Small", "Medium"):
+        for stem in ("Living.Large", "Small", "Think Big Not Small", "Medium",
+                     "Fish Scaled"):
             self.assertEqual(strip_release_tags(stem), stem)
 
     def test_scene_labels_before_the_codec_go_with_it(self):
@@ -668,6 +670,10 @@ class PlanRenamesTests(unittest.TestCase):
             "98393713_p0_Original.webp": "98393713_p0.webp",
         })
         self.assertEqual(parse_stem("98393712_p0 edit", still=True).base, "98393712_p0 edit")
+
+    def test_a_wordpress_scaled_upload_is_numbered(self):
+        self.touch("Marisa-Papen-36-scaled.webp")
+        self.assertEqual(self.plan(), {"Marisa-Papen-36-scaled.webp": "Marisa Papen [36].webp"})
 
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
