@@ -151,6 +151,13 @@ class CleanBaseTests(unittest.TestCase):
         self.assertEqual(clean_base("Plan A"), "Plan A")
         self.assertEqual(clean_base("WAR OF THE WORLDS"), "WAR OF THE WORLDS")
 
+    def test_codes_with_digits_are_never_capitalised(self):
+        self.assertEqual(
+            clean_base("31-r51com-day-9-new-member-health-check"),
+            "31 r51com Day 9 new member health check",
+        )
+        self.assertEqual(clean_base("a1 sauce"), "a1 Sauce")
+
     def test_a_leading_date_does_not_take_the_capital(self):
         self.assertEqual(clean_base("2023-01-05 party time"), "2023-01-05 Party time")
 

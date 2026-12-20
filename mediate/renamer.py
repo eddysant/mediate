@@ -397,12 +397,20 @@ def clean_base(base: str) -> str:
     # and a sentence ("Veteran destroys rookie") both survive — except a
     # small word in Title case ("Of" in "Belladonna.Of.Sadness"), which is
     # mechanical capitalisation, not intent, and is lowered.
-    # The "first word" is the first one with a letter, so a leading date or
-    # number ("2023-01-05 party") does not use up the capital.
-    first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
+    # The "first word" is the first one made of letters alone, so a leading
+    # date or number ("2023-01-05 party") does not use up the capital, and
+    # neither does a code or handle with digits in it ("r51com", "x264"),
+    # which is never capitalised.
+    first = next(
+        (i for i, w in enumerate(words)
+         if any(c.isalpha() for c in w) and not any(c.isdigit() for c in w)),
+        0,
+    )
     for i, word in enumerate(words):
         if INITIALISM_RE.match(word):
             out.append(word.upper())  # "e.e." -> "E.E.", "R.E.M." unchanged
+        elif any(c.isdigit() for c in word):
+            out.append(word)  # a code: "r51com" stays as typed
         elif i <= first:
             out.append(word[:1].upper() + word[1:] if word.islower() else word)
         elif (

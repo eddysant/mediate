@@ -179,7 +179,8 @@ the rest keep the case they were typed in, so a sentence stays a sentence
 (`veteran+destroys+rookie` → `Veteran destroys rookie`) and a title stays a
 title — except small words like "of" written in Title Case, which are lowered
 (`Belladonna.Of.Sadness` → `Belladonna of Sadness`). Capitals such as `USA` or
-`McDonald` are respected, and a series keeps the casing already on disk, so a
+`McDonald` are respected, a code with digits in it (`r51com`) is never
+capitalised, and a series keeps the casing already on disk, so a
 library tidied by an older version does not split. Extensions are lowercased;
 Unicode is NFC-normalized. Meaningful
 punctuation is protected: initialisms keep their dots and are uppercased
