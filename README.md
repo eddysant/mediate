@@ -174,17 +174,23 @@ mediate ~/Pictures/Library --apply-plan plan.json
 ```
 
 **Cleanup** — underscores, dots and dashes become spaces; whitespace
-collapses; lowercase words are title-cased, with small words like "of" staying
-lower unless leading; existing capitalization such as `USA` or `McDonald` is
-respected; extensions are lowercased; Unicode is NFC-normalized. Meaningful
+collapses; names are put in sentence case — the first word gets a capital and
+the rest keep the case they were typed in, so a sentence stays a sentence
+(`veteran+destroys+rookie` → `Veteran destroys rookie`) and a title stays a
+title — except small words like "of" written in Title Case, which are lowered
+(`Belladonna.Of.Sadness` → `Belladonna of Sadness`). Capitals such as `USA` or
+`McDonald` are respected, and a series keeps the casing already on disk, so a
+library tidied by an older version does not split. Extensions are lowercased;
+Unicode is NFC-normalized. Meaningful
 punctuation is protected: initialisms keep their dots and are uppercased
-(`e.e. cummings` → `E.E. Cummings`) while a longer abbreviation is still a
+(`e.e. cummings` → `E.E. cummings`) while a longer abbreviation is still a
 separator (`Mr. Smith` → `Mr Smith`), and a name beginning `YYYY-MM-DD` keeps
 the clock in its dots.
 A URL-encoded download name has its `+` signs turned back into spaces
 (`Miami+Tv+Ppv+Events.mp4` → `Miami Tv Ppv Events.mp4`). That only applies to
-a name with no spaces in which some `+` touches a letter, so `C++`, `Disney+`,
-`1+1` and `Romeo + Juliet` keep theirs.
+a name with no spaces in which some `+` touches a letter; in a name that has
+spaces, a stray `+` glued between two letters goes too. `C++`, `Disney+`, `1+1`
+and `Romeo + Juliet` keep theirs.
 
 **Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [2]`,
 `Tilly-Marsh-001` → `Tilly Marsh [1]`. `Copy of X` markers join the numbering.
@@ -223,7 +229,7 @@ carrying an unrecognized `[…]` tag are left alone too, which is what makes
 re-runs idempotent.
 
 **Options** — `--rename-folders` cleans directory names with the same rules;
-`--date-prefix` prepends the capture date (`2019-06-01 Misty Vale [01].webp`).
+`--date-prefix` prepends the capture date (`2019-06-01 Misty vale [01].webp`).
 
 **Safety** — a rename never overwrites, symlinks are skipped, names are
 trimmed to the filesystem's 255-byte limit with the numbering tag kept intact,

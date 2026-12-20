@@ -34,7 +34,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | `disposal.py` | serializable Trash (the file's own volume's `.Trashes`, else `~/.Trash`) / graveyard / hard-delete policy; `_same_volume` is a seam so tests can exercise the external-drive branch |
 | `macmeta.py` | ctypes `setattrlist(2)` to copy the original's birthtime (Finder "date created") onto outputs |
 | `exiftool.py` | pool of up to 4 persistent `exiftool -stay_open` daemons behind `run_exiftool(args)` (assigned via `threading.local` so a slot dies with its thread, atexit-stopped, one-shot fallback); all exiftool queries go through it |
-| `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup + title case, per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
+| `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup + sentence case, per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
 
 ## The safety pipeline (order matters)
 
@@ -339,9 +339,19 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   a dot after a *single* letter is an initialism (`R.E.M.`, `e.e.`) and is
   kept, then uppercased — a dot after a longer run stays a separator, so
   `Mr. Smith` still flattens. A stem starting `YYYY-MM-DD` additionally keeps
-  digit-dot-digit (a clock), but is *not* exempted from title-casing: the
-  words around the timestamp are still tidied. Both protections work by
+  digit-dot-digit (a clock), but is *not* exempted from casing: the
+  first word with a letter after the timestamp still takes the capital. Both protections work by
   sentinel substitution around the existing `[_.]+` pass.
+- **Sentence case, not Title Case** (`clean_base`): the user's names are
+  often sentences ("Veteran destroys rookie…"), and Title Casing every word
+  was wrong for them. Only the first word with a letter is capitalised;
+  later words keep the case they were typed in, which is what lets a real
+  title survive — with one exception: a small word in Title Case
+  (`Belladonna.Of.Sadness`) is lowered, since that capital is mechanical,
+  while `OF` in capitals and a leading `The` are left alone. Because the
+  old rule Title Cased whole libraries, `_assign` makes every member of a
+  series take the casing of a member already in standard form; otherwise a
+  new `misty vale (3)` would land as `Misty vale [3]` beside `Misty Vale [1]`.
 - **"+" is a space only in a URL-encoded name** (`_plus_as_space`):
   browser downloads arrive as `Miami+Tv+Ppv+Events.mp4`, and the cleanup
   used to keep every `+`. A literal `+` is real in `C++`, `Disney+`, `1+1`
@@ -351,6 +361,9 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   non-space characters goes — then digits included, since `04+08+17` is a
   date whose spaces were encoded too. `SITE_RE` also accepts `+` as a
   separator, or `clip+example.com` would never surface its site.
+  One widening: in a name that *does* have spaces, a single `+` glued
+  between two letters (`Veteran+destroys rookie`) is still a stray
+  separator and goes; spaced, doubled and trailing ones stay.
 - **A parenthesised 1900–2099 number is a year, not a counter** (`parse_stem`):
   `The Matrix (1999)` used to become `The Matrix [1]`, destroying the year.
   Only `(N)` is exempted — `[1999]` stays a tag and dash-numbers are

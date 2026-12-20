@@ -298,6 +298,8 @@ INVISIBLE_RE = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]")
 _KEEP_DOT = "\x00"
 # A "+" with something other than a space or another "+" on both sides.
 PLUS_RE = re.compile(r"(?<=[^\s+])\+(?=[^\s+])")
+# A single "+" glued between two letters.
+LETTER_PLUS_RE = re.compile(r"(?<=[^\W\d_])(?<!\+\+)\+(?=[^\W\d_])")
 
 
 def _plus_as_space(base: str) -> str:
@@ -310,9 +312,13 @@ def _plus_as_space(base: str) -> str:
     encoded name every single "+" goes, digits included ("04+08+17" is a
     date with its spaces encoded); a doubled ("C++") or trailing ("Disney+")
     one is a word, never a gap.
+
+    A name that does have spaces still loses a "+" glued between two
+    letters ("Veteran+destroys rookie"): that is a stray separator, while
+    the spaced "Romeo + Juliet" and "C++"/"Disney+" are kept.
     """
     if re.search(r"\s", base):
-        return base
+        return LETTER_PLUS_RE.sub(" ", base)
     encoded = any(
         base[m.start() - 1].isalpha() or base[m.end()].isalpha()
         for m in PLUS_RE.finditer(base)
@@ -340,16 +346,26 @@ def clean_base(base: str) -> str:
     base = base.replace(_KEEP_DOT, ".")
     words = base.split(" ")
     out = []
+    # Sentence case: only the first word is capitalised. Later words keep
+    # the case they were typed in, so a real title ("Belladonna of Sadness")
+    # and a sentence ("Veteran destroys rookie") both survive — except a
+    # small word in Title case ("Of" in "Belladonna.Of.Sadness"), which is
+    # mechanical capitalisation, not intent, and is lowered.
+    # The "first word" is the first one with a letter, so a leading date or
+    # number ("2023-01-05 party") does not use up the capital.
+    first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
     for i, word in enumerate(words):
         if INITIALISM_RE.match(word):
             out.append(word.upper())  # "e.e." -> "E.E.", "R.E.M." unchanged
-        elif word.islower():
-            if i > 0 and word in SMALL_WORDS:
-                out.append(word)
-            else:
-                out.append(word[:1].upper() + word[1:])
+        elif i <= first:
+            out.append(word[:1].upper() + word[1:] if word.islower() else word)
+        elif (
+            word.lower() in SMALL_WORDS
+            and word[:1].isupper() and word[1:].islower()
+        ):
+            out.append(word.lower())
         else:
-            out.append(word)  # mixed/upper case is intentional: leave it
+            out.append(word)  # as typed: lowercase stays, caps are intent
     return " ".join(out)
 
 
@@ -440,6 +456,19 @@ def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]
     closed, zero-padded once the series reaches double digits — except a
     lone numbered file, which keeps its own number."""
     for members in groups.values():
+        # One series, one spelling. A member already in standard form
+        # (from an earlier run, perhaps under the old Title Case rule) sets
+        # the casing for the rest, so "Misty Vale [1]" is not joined by a
+        # "Misty vale [2]" from a fresh download.
+        settled = sorted(
+            (m for m in members
+             if m.stem == m.cleaned + _tag(m.parsed.site, None, 1)
+             or (m.stem.startswith(m.cleaned + " [") and m.stem.endswith("]"))),
+            key=lambda m: m.path.name,
+        )
+        if settled:
+            for m in members:
+                m.cleaned = settled[0].cleaned
         plain = [m for m in members if m.parsed.number is None and not m.parsed.is_dup]
         numbered = sorted(
             (m for m in members if m.parsed.number is not None and not m.parsed.is_dup),
