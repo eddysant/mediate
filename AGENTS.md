@@ -389,6 +389,13 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   counter is an old duplicate marker and goes; a different pair
   (`2 (1)`) stays, and the tidy-up collapses the `- -` a dropped `1080HD`
   leaves.
+- **Google Photos' `_Original` goes first and alone** (`ORIGINAL_TAIL_RE`,
+  top of `strip_release_tags`): it is stripped before `original` is taken,
+  so a name with nothing else to remove skips the dot tidy-up that would
+  break `e.e. cummings`. Underscore only — `The Original` is a title — and
+  it may sit before a `(N)`. Beside its edited twin the two clean to one
+  name, and the ordinary same-base rule numbers the extra rather than
+  letting one overwrite the other.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

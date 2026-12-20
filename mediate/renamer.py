@@ -234,6 +234,9 @@ def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
     )
 
 
+ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
+
+
 def strip_release_tags(stem: str) -> str:
     """Remove release/encode metadata from a name.
 
@@ -244,6 +247,10 @@ def strip_release_tags(stem: str) -> str:
     subtitle/audio labels are dropped wherever they are. A marker at the very
     start is dropped rather than cut at, so the name never empties.
     """
+    # Google Photos keeps the unedited copy as "<name>_Original". Removed
+    # before anything else, and without the tidy-up below, so a name that
+    # has nothing else to strip keeps every dot it had.
+    stem = ORIGINAL_TAIL_RE.sub("", stem) or stem
     original = stem
     out = []
     pos = 0

@@ -259,6 +259,13 @@ class StripReleaseTagsTests(unittest.TestCase):
         self.assertEqual(strip_release_tags("Clip 2024-1080HD-1"), "Clip 2024-1")
         self.assertEqual(strip_release_tags("Clip 720p HQ"), "Clip")
 
+    def test_google_photos_original_suffix_is_dropped(self):
+        self.assertEqual(strip_release_tags("IMG_1234_Original"), "IMG_1234")
+        self.assertEqual(strip_release_tags("Beach day_original (1)"), "Beach day (1)")
+        self.assertEqual(strip_release_tags("e.e. cummings_Original"), "e.e. cummings")
+        for stem in ("The Original", "Original_Sin", "my_originals"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
     def test_scene_labels_before_the_codec_go_with_it(self):
         # "DANISH" and "WEB" sit between the title and the H264 marker.
         self.assertEqual(
@@ -628,6 +635,19 @@ class PlanRenamesTests(unittest.TestCase):
         self.assertEqual((p.base, p.number), ("Clip", 5))
         p = parse_stem("Clip-2 (1)-005")
         self.assertEqual((p.base, p.number), ("Clip-2 (1)", 5))
+
+    def test_google_photos_original_is_renamed_without_the_suffix(self):
+        self.touch("IMG_1234_Original.JPG")
+        self.touch("venus williams 2_Original.jpg")
+        self.assertEqual(self.plan(), {
+            "IMG_1234_Original.JPG": "IMG_1234.jpg",
+            "venus williams 2_Original.jpg": "Venus Williams [2].jpg",
+        })
+
+    def test_an_original_beside_its_edit_is_numbered_not_merged(self):
+        self.touch("IMG_1234.jpg")
+        self.touch("IMG_1234_Original.jpg")
+        self.assertEqual(self.plan(), {"IMG_1234_Original.jpg": "IMG_1234 [1].jpg"})
 
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
