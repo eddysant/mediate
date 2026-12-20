@@ -656,7 +656,15 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   than repeating it, so the AST check cannot drift from the declared one; a `v*` tag
   additionally builds `mediate.pyz` (stdlib zipapp) and creates the GitHub
   Release with `--generate-notes`. Releasing = bump version in
-  `__init__.py`/`pyproject.toml`, tag, push the tag — the release job now
+  `__init__.py`/`pyproject.toml` and merge to `main`: a push to `main`
+  whose version has no `v*` tag yet makes the release job create the tag
+  and release itself (`gh release create --target`), after the tests pass;
+  any other push to `main` skips it. That exists because a cloud session may
+  push only its own branch — it cannot push a tag or create one via the API
+  — so a tag-only trigger left every release waiting on a Mac. Pushing a
+  `v*` tag by hand still works. The tag it creates comes from
+  `GITHUB_TOKEN`, which starts no new workflow, so there is no double
+  release. The release job
   **fails** if the tag disagrees with either file, or if the built zipapp's
   `--version` disagrees with the tag. The release job still runs on
   `ubuntu-latest`: building a stdlib zipapp is platform-neutral, and
