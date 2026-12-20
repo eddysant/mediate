@@ -35,11 +35,11 @@ class PlanFileTests(unittest.TestCase):
         loaded = load_plan(self.root, plan_path)
         self.assertEqual(
             [(p.src.name, p.dst.name) for p in loaded],
-            [("misty vale (1).jpg", "misty vale [1].jpg")],
+            [("misty vale (1).jpg", "Misty Vale [1].jpg")],
         )
         renamed, skipped, _ = apply_renames(loaded, self.root, dry_run=False)
         self.assertEqual((renamed, skipped), (1, 0))
-        self.assertTrue((self.root / "misty vale [1].jpg").exists())
+        self.assertTrue((self.root / "Misty Vale [1].jpg").exists())
 
     def test_edited_plan_is_honored(self):
         self.touch("a.jpg")
