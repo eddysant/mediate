@@ -396,6 +396,12 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   it may sit before a `(N)`. Beside its edited twin the two clean to one
   name, and the ordinary same-base rule numbers the extra rather than
   letting one overwrite the other.
+- **A pixiv `<id>_p<page>` is a camera-style name, not a video ID**
+  (`PROTECTED_RE`, `PIXIV_RE`): `98393712_p0` is exactly 11 characters, so
+  `_drop_leading_id` read it as a YouTube ID and dropped it — a folder of
+  `<id>_p0_Original.webp` became an `Original [N]` series with every
+  artwork ID gone. It is now protected verbatim like `IMG_1234`, and never
+  dropped as a leading ID.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

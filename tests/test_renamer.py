@@ -649,6 +649,18 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("IMG_1234_Original.jpg")
         self.assertEqual(self.plan(), {"IMG_1234_Original.jpg": "IMG_1234 [1].jpg"})
 
+    def test_pixiv_names_are_kept_whole(self):
+        # "98393712_p0" is 11 characters, the length of a video ID; dropped
+        # as one, "98393712_p0_Original" left only "Original".
+        self.touch("98393712_p0_Original.webp")
+        self.touch("98393713_p0_Original.webp")
+        self.touch("98393713_p1.webp")
+        self.assertEqual(self.plan(), {
+            "98393712_p0_Original.webp": "98393712_p0.webp",
+            "98393713_p0_Original.webp": "98393713_p0.webp",
+        })
+        self.assertEqual(parse_stem("98393712_p0 edit", still=True).base, "98393712_p0 edit")
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
