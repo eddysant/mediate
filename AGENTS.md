@@ -407,6 +407,8 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   Large`. The `x`/`xx` forms never mean anything else and go after any
   separator; bare `large`/`medium`/`small`/`thumb` are ordinary words, so
   they go only directly after a digit, where a title word would not sit.
+  WordPress's `-scaled` (its mark on an upload it shrank) goes too, but only
+  glued on by `-`/`.`/`_`: spaced, "Scaled" is a word.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

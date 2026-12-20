@@ -242,7 +242,9 @@ def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
 # number ("262303.large"), since "Living.Large" is a title.
 SIZE_LABEL_RE = re.compile(
     r"(?:[\s._-]+(?:xx?|extra)[_-]?(?:large|small)"
-    r"|(?<=\d)[._](?:large|medium|small|thumb(?:nail)?))$",
+    r"|(?<=\d)[._](?:large|medium|small|thumb(?:nail)?)"
+    # WordPress's mark on an upload it shrank: "Marisa-Papen-36-scaled".
+    r"|[._-]scaled)$",
     re.IGNORECASE,
 )
 ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
