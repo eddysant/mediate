@@ -90,12 +90,24 @@ NUM_DASH_CODE_RE = re.compile(
 COPY_OF_RE = re.compile(r"^copy of[ _]+(?P<base>.+)$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
 COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.IGNORECASE)
+# Endings that mark a website in a filename. Deliberately a list, not "any
+# 2-6 letters": that would read every dotted name ("Movie.Name",
+# "holiday.photo") as a site. Endings that are also everyday English words
+# (.to, .in, .it, .live, .red, .cam...) are left out for the same reason.
+SITE_TLDS = (
+    "com", "net", "org", "io", "co", "tv", "me", "cc", "xyz", "info", "biz",
+    "site", "online", "club",
+    "xxx", "porn", "sex", "adult", "sexy", "webcam",
+    "ru", "uk", "ca", "de", "fr", "jp", "nl", "br", "pl", "es", "eu", "cn",
+    "au", "nz", "se", "ch", "cz", "kr", "tw", "hk", "sg", "mx", "ar", "ws",
+    "ly", "gg", "fm", "ai", "app", "dev", "vip", "icu", "cyou", "mobi", "asia",
+)
 # Domain labels here exclude dashes on purpose: in filenames a dash is far
 # more likely a separator ("Nova-Quinn-Example.com") than part of a domain.
 SITE_RE = re.compile(
     r"(?:(?<=^)|(?<=[-_.+\s]))"
     r"(?P<site>(?:[A-Za-z0-9]+\.)+"
-    r"(?:com|net|org|io|co|tv|me|cc|xyz|info|biz|site|online|club))"
+    r"(?:" + "|".join(SITE_TLDS) + r"))"
     r"(?=$|[-_+\s])",
     re.IGNORECASE,
 )
@@ -128,7 +140,9 @@ RELEASE_CUT_RE = re.compile(
 RELEASE_DROP_RE = re.compile(
     _W_START
     + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
-    r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?)"
+    r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?"
+    # Content flags and quality labels that say nothing about the title.
+    r"|nsfw|nsfl|18\+|f?hd|hq)"
     + _W_END,
     re.IGNORECASE,
 )
@@ -166,6 +180,19 @@ def _is_release_group(content: str) -> bool:
     )
 
 
+def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
+    """A cut marker that is really a site's ending: "xxx" right after
+    "label." and followed by the end of the name or a separator, exactly as
+    SITE_RE would read it. "Title.XXX.1080p" (followed by a dot) and
+    "Title - xXx.KTR" (preceded by a space) are still scene tags."""
+    return (
+        m.group(0).lower() in SITE_TLDS
+        and m.start() >= 2 and stem[m.start() - 1] == "."
+        and stem[m.start() - 2].isalnum()
+        and (m.end() == len(stem) or stem[m.end()] in "-_+ \t")
+    )
+
+
 def strip_release_tags(stem: str) -> str:
     """Remove release/encode metadata from a name.
 
@@ -190,10 +217,14 @@ def strip_release_tags(stem: str) -> str:
         rest = ""
     stem = "".join(out) + rest
 
+    pos = 0
     while True:
-        m = RELEASE_CUT_RE.search(stem)
+        m = RELEASE_CUT_RE.search(stem, pos)
         if not m:
             break
+        if _is_domain_ending(stem, m):
+            pos = m.end()  # "brazzers.xxx" is a website, not a scene tag
+            continue
         if stem[: m.start()].strip(" ._-"):
             stem = stem[: m.start()]
             break
@@ -354,13 +385,9 @@ def parse_stem(stem: str) -> ParsedName:
                         break  # a year: leave it in the name
                     vol = VOLUME_WORD_RE.search(m.group("base"))
                     if vol:
-                        # "Saga Vol-1" is volume one, not duplicate one. The
-                        # label is capitalised as a label ("part-4" -> "Part
-                        # 4"), whatever casing the rest of the name keeps.
+                        # "Saga Vol-1" is volume one, not duplicate one.
                         head = m.group("base")[: vol.start("word")]
-                        word = vol.group("word")
-                        word = word[:1].upper() + word[1:] if word.islower() else word
-                        stem = f"{head}{word} {m.group('n')}"
+                        stem = f"{head}{vol.group('word')} {m.group('n')}"
                         break
                     number = candidate
                     stem = m.group("base")
@@ -457,34 +484,22 @@ def clean_base(base: str) -> str:
     base = base.replace(_KEEP_DOT, ".")
     words = base.split(" ")
     out = []
-    # Sentence case: only the first word is capitalised. Later words keep
-    # the case they were typed in, so a real title ("Belladonna of Sadness")
-    # and a sentence ("Veteran destroys rookie") both survive — except a
-    # small word in Title case ("Of" in "Belladonna.Of.Sadness"), which is
-    # mechanical capitalisation, not intent, and is lowered.
-    # The "first word" is the first one made of letters alone, so a leading
-    # date or number ("2023-01-05 party") does not use up the capital, and
-    # neither does a code or handle with digits in it ("r51com", "x264"),
-    # which is never capitalised.
-    first = next(
-        (i for i, w in enumerate(words)
-         if any(c.isalpha() for c in w) and not any(c.isdigit() for c in w)),
-        0,
-    )
+    # Casing is kept exactly as typed: the user's names are titles,
+    # sentences, handles and shouting alike, and no rule can tell a name
+    # from a word. The one correction is a small word in Title Case after
+    # the first word ("Belladonna.Of.Sadness" -> "Belladonna of Sadness"),
+    # which is mechanical capitalisation, never intent. "OF" in capitals
+    # and a leading "The" are left alone.
+    first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
     for i, word in enumerate(words):
-        if INITIALISM_RE.match(word):
-            out.append(word.upper())  # "e.e." -> "E.E.", "R.E.M." unchanged
-        elif any(c.isdigit() for c in word):
-            out.append(word)  # a code: "r51com" stays as typed
-        elif i <= first:
-            out.append(word[:1].upper() + word[1:] if word.islower() else word)
-        elif (
-            word.lower() in SMALL_WORDS
+        if (
+            i > first
+            and word.lower() in SMALL_WORDS
             and word[:1].isupper() and word[1:].islower()
         ):
             out.append(word.lower())
         else:
-            out.append(word)  # as typed: lowercase stays, caps are intent
+            out.append(word)
     return " ".join(out)
 
 

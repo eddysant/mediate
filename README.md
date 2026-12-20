@@ -174,17 +174,14 @@ mediate ~/Pictures/Library --apply-plan plan.json
 ```
 
 **Cleanup** — underscores, dots and dashes become spaces; whitespace
-collapses; names are put in sentence case — the first word gets a capital and
-the rest keep the case they were typed in, so a sentence stays a sentence
-(`veteran+destroys+rookie` → `Veteran destroys rookie`) and a title stays a
-title — except small words like "of" written in Title Case, which are lowered
-(`Belladonna.Of.Sadness` → `Belladonna of Sadness`). Capitals such as `USA` or
-`McDonald` are respected, a code with digits in it (`r51com`) is never
-capitalised, and a series keeps the casing already on disk, so a
-library tidied by an older version does not split. Extensions are lowercased;
+collapses; casing is kept exactly as typed — nothing is capitalised or
+lowercased — except small words like "of" written in Title Case after the
+first word, which are lowered (`Belladonna.Of.Sadness` → `Belladonna of
+Sadness`). A series keeps the casing already on disk, so a library tidied by
+an older, Title-Casing version does not split. Extensions are lowercased;
 Unicode is NFC-normalized. Meaningful
-punctuation is protected: initialisms keep their dots and are uppercased
-(`e.e. cummings` → `E.E. cummings`) while a longer abbreviation is still a
+punctuation is protected: initialisms keep their dots (`e.e._cummings` →
+`e.e. cummings`) while a longer abbreviation is still a
 separator (`Mr. Smith` → `Mr Smith`), and a name beginning `YYYY-MM-DD` keeps
 the clock in its dots.
 A URL-encoded download name has its `+` signs turned back into spaces
@@ -193,7 +190,7 @@ a name with no spaces in which some `+` touches a letter; in a name that has
 spaces, a stray `+` glued between two letters goes too. `C++`, `Disney+`, `1+1`
 and `Romeo + Juliet` keep theirs.
 
-**Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [2]`,
+**Numbering** — `photo (1)` → `photo [1]`, `Wren Tally - 2` → `Wren Tally [2]`,
 `Tilly-Marsh-001` → `Tilly Marsh [1]`, `16_CF3-1` → `16 CF3 [1]`. `Copy of X` markers join the numbering.
 A series of two or more compacts to start at 1 with gaps closed, and zero-pads
 once it reaches double digits so lexical order matches numeric order. A file
@@ -209,29 +206,32 @@ encoder name glued on after them, everything from the first source or codec
 marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
 `Movie Name 2019`), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
 resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`) and labels
-like `720p`, `4K`, `Eng Sub` wherever they stand. An
+like `720p`, `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
 episode number left behind becomes the tag:
 `La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
 → `La Blue Girl [1].mp4`.
 
 **Volumes** keep their number in the name: `Saga Vol-1` → `Saga Vol 1`,
 `Saga Volume (2)` → `Saga Volume 2`, likewise `Book` and `Part`
-(`fantasy-8-part-4-960x540` → `Fantasy 8 Part 4`).
+(`fantasy-8-part-4-960x540` → `fantasy 8 part 4`).
 
-**Websites** move into the tag: `Nova-Quinn-Example.com-4` →
+**Websites** move into the tag, including unusual endings like `.xxx`,
+`.porn` or country codes (`hot scene - brazzers.xxx-3` →
+`hot scene [brazzers.xxx 3]`). Endings that are ordinary words (`.to`,
+`.live`, `.photo`) are not treated as sites, or dotted names would be: `Nova-Quinn-Example.com-4` →
 `Nova Quinn [Example.com 4]`. A site forms its own series, so
 `…Example.com-4` and `…Example.com-7` together become `[Example.com 1]` and
 `[Example.com 2]`.
 
 **Video-site IDs** trailing a readable name go into brackets:
-`nhac thoa than cuc hay-u9kbMXCkgyg.mp4` → `Nhac thoa than cuc hay [u9kbMXCkgyg].mp4`.
+`nhac thoa than cuc hay-u9kbMXCkgyg.mp4` → `nhac thoa than cuc hay [u9kbMXCkgyg].mp4`.
 They are kept rather than dropped, because two downloads of one title often
 differ only by their ID. An ID that *opens* a name is dropped
 (`EPORNER.COM - BgIJOG366Cz Your dolls (1080)` → `Your dolls [EPORNER.COM]`);
 a name that then matches another's is numbered, never overwritten. A bare
 video height in brackets, `(1080)`, is treated as a resolution, not a counter.
 A short scrambled token is dropped too, along with a `(5)` that only repeats
-the counter: `web cam Bamboo_Swetie (5) q3NUmJOI-5` → `Web cam Bamboo Swetie [5]`.
+the counter: `web cam Bamboo_Swetie (5) q3NUmJOI-5` → `web cam Bamboo Swetie [5]`.
 
 **Meaningless names** take their folder's name — GUIDs and random tokens alike:
 `Nova/ue73up.jpg` → `Nova [ue73up].jpg`. A long token is cut to 12 characters
@@ -245,7 +245,7 @@ carrying an unrecognized `[…]` tag are left alone too, which is what makes
 re-runs idempotent.
 
 **Options** — `--rename-folders` cleans directory names with the same rules;
-`--date-prefix` prepends the capture date (`2019-06-01 Misty vale [01].webp`).
+`--date-prefix` prepends the capture date (`2019-06-01 Misty Vale [01].webp`).
 
 **Safety** — a rename never overwrites, symlinks are skipped, names are
 trimmed to the filesystem's 255-byte limit with the numbering tag kept intact,

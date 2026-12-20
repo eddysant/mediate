@@ -34,7 +34,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | `disposal.py` | serializable Trash (the file's own volume's `.Trashes`, else `~/.Trash`) / graveyard / hard-delete policy; `_same_volume` is a seam so tests can exercise the external-drive branch |
 | `macmeta.py` | ctypes `setattrlist(2)` to copy the original's birthtime (Finder "date created") onto outputs |
 | `exiftool.py` | pool of up to 4 persistent `exiftool -stay_open` daemons behind `run_exiftool(args)` (assigned via `threading.local` so a slot dies with its thread, atexit-stopped, one-shot fallback); all exiftool queries go through it |
-| `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup + sentence case, per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
+| `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup (casing kept as typed), per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
 
 ## The safety pipeline (order matters)
 
@@ -337,23 +337,22 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   case-only rename on case-insensitive APFS (`exists()` lies there).
 - **Meaningful punctuation is protected before word cleanup** (`clean_base`):
   a dot after a *single* letter is an initialism (`R.E.M.`, `e.e.`) and is
-  kept, then uppercased — a dot after a longer run stays a separator, so
+  kept — a dot after a longer run stays a separator, so
   `Mr. Smith` still flattens. A stem starting `YYYY-MM-DD` additionally keeps
-  digit-dot-digit (a clock), but is *not* exempted from casing: the
-  first word with a letter after the timestamp still takes the capital. Both protections work by
+  digit-dot-digit (a clock), but is *not* exempted from the rest of the
+  word cleanup around the timestamp. Both protections work by
   sentinel substitution around the existing `[_.]+` pass.
-- **Sentence case, not Title Case** (`clean_base`): the user's names are
-  often sentences ("Veteran destroys rookie…"), and Title Casing every word
-  was wrong for them. Only the first word with a letter is capitalised;
-  later words keep the case they were typed in, which is what lets a real
-  title survive — with one exception: a small word in Title Case
-  (`Belladonna.Of.Sadness`) is lowered, since that capital is mechanical,
-  while `OF` in capitals and a leading `The` are left alone. A word with a
-  digit in it is a code or handle (`r51com`, `x264`) and is never
-  capitalised; the capital goes to the first letters-only word instead. Because the
-  old rule Title Cased whole libraries, `_assign` makes every member of a
+- **Casing is kept exactly as typed** (`clean_base`): Title Casing every
+  word was wrong for names that are sentences ("Veteran destroys rookie…"),
+  and sentence case was tried next and was wrong too — the owner's verdict
+  was "unless it's a name it should be kept as is", and no rule can tell a
+  name from a word. So nothing is capitalised: not the first word, not a
+  `Vol`/`Part` label, not an initialism. The one correction is a small
+  word in Title Case after the first word (`Belladonna.Of.Sadness`), lowered
+  because that capital is mechanical; `OF` in capitals and a leading `The`
+  are left alone. Because the old rule Title Cased whole libraries, `_assign` makes every member of a
   series take the casing of a member already in standard form; otherwise a
-  new `misty vale (3)` would land as `Misty vale [3]` beside `Misty Vale [1]`.
+  new `misty vale (3)` would land as `misty vale [3]` beside `Misty Vale [1]`.
 - **"+" is a space only in a URL-encoded name** (`_plus_as_space`):
   browser downloads arrive as `Miami+Tv+Ppv+Events.mp4`, and the cleanup
   used to keep every `+`. A literal `+` is real in `C++`, `Disney+`, `1+1`
@@ -411,10 +410,16 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   numbered, since numbering would throw away the part that tells them apart.
   The random check runs on the name *after* `strip_release_tags`, which
   drops `watermark(ed)`, or `<hash>_watermarked` would not read as random.
+- **Website endings are a curated list** (`SITE_TLDS`), widened to `.xxx`,
+  `.porn`, country codes and the like. "Any 2–6 letters" would read every
+  dotted name (`Movie.Name`, `holiday.photo`) as a site, so endings that
+  are everyday words stay out. `.xxx` also collides with the `xxx` scene
+  cut: `_is_domain_ending` exempts it when it reads as a domain (after
+  `label.`, followed by the end or a separator), so `brazzers.xxx` is a
+  site while `Title.XXX.1080p` and `Title - xXx.KTR` are still cut.
 - **"Vol"/"Volume"/"Book"/"Part" before a number makes it part of the title**
   (`VOLUME_WORD_RE`): `Saga Vol-1` was `Saga Vol [1]`, a duplicate counter.
-  The label is capitalised when the rule fires (`part-4` → `Part 4`), even
-  under sentence case, because it reads as a label, not a word.
+  The label keeps the casing it was typed in (`part-4` → `part 4`).
   The check is on the word directly before the dash/paren number, so
   `Saga Vol 1 (2)` still reads the `(2)` as a counter.
 - **Hyphens between capitalised words are deliberately NOT protected**: once
