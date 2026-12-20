@@ -104,11 +104,11 @@ class PlusNameTests(unittest.TestCase):
 
 class CleanBaseTests(unittest.TestCase):
     def test_title_case_and_separators(self):
-        # Sentence case: only the first word gets a capital.
-        self.assertEqual(clean_base("misty vale"), "Misty vale")
-        self.assertEqual(clean_base("misty_vale"), "Misty vale")
-        self.assertEqual(clean_base("misty.vale"), "Misty vale")
-        self.assertEqual(clean_base("  misty   vale  "), "Misty vale")
+        # Casing is kept exactly as typed; only separators change.
+        self.assertEqual(clean_base("misty vale"), "misty vale")
+        self.assertEqual(clean_base("misty_vale"), "misty vale")
+        self.assertEqual(clean_base("misty.vale"), "misty vale")
+        self.assertEqual(clean_base("  misty   vale  "), "misty vale")
         self.assertEqual(
             clean_base("Veteran+destroys+rookie+ruthless+submission+holds"),
             "Veteran destroys rookie ruthless submission holds",
@@ -129,18 +129,18 @@ class CleanBaseTests(unittest.TestCase):
 
     def test_meaningful_plus_is_kept(self):
         self.assertEqual(clean_base("C++ notes"), "C++ notes")
-        self.assertEqual(clean_base("learning+C++"), "Learning C++")
+        self.assertEqual(clean_base("learning+C++"), "learning C++")
         self.assertEqual(clean_base("Disney+"), "Disney+")
         self.assertEqual(clean_base("1+1"), "1+1")
         # A name that already has spaces typed its "+" on purpose.
         self.assertEqual(clean_base("Romeo + Juliet"), "Romeo + Juliet")
         # ...but a "+" glued between two letters is a stray separator.
-        self.assertEqual(clean_base("rock+roll live"), "Rock roll live")
+        self.assertEqual(clean_base("rock+roll live"), "rock roll live")
         self.assertEqual(clean_base("Veteran+destroys rookie"), "Veteran destroys rookie")
 
     def test_small_words_stay_lower_unless_leading(self):
-        self.assertEqual(clean_base("day of the tentacle"), "Day of the tentacle")
-        self.assertEqual(clean_base("the beach"), "The beach")
+        self.assertEqual(clean_base("day of the tentacle"), "day of the tentacle")
+        self.assertEqual(clean_base("the beach"), "the beach")
 
     def test_title_cased_small_words_are_lowered(self):
         # "Of" in a dotted title is mechanical capitalisation, not intent.
@@ -154,21 +154,21 @@ class CleanBaseTests(unittest.TestCase):
     def test_codes_with_digits_are_never_capitalised(self):
         self.assertEqual(
             clean_base("31-r51com-day-9-new-member-health-check"),
-            "31 r51com Day 9 new member health check",
+            "31 r51com day 9 new member health check",
         )
-        self.assertEqual(clean_base("a1 sauce"), "a1 Sauce")
 
     def test_no_padding_just_inside_brackets(self):
         self.assertEqual(clean_base("Grabbing ( o s  o)"), "Grabbing (o s o)")
         self.assertEqual(clean_base("Clip [ extra ]"), "Clip [extra]")
 
-    def test_a_leading_date_does_not_take_the_capital(self):
-        self.assertEqual(clean_base("2023-01-05 party time"), "2023-01-05 Party time")
+    def test_a_leading_small_word_is_not_lowered(self):
+        self.assertEqual(clean_base("2023-01-05 The party"), "2023-01-05 The party")
 
     def test_existing_capitalization_is_respected(self):
         self.assertEqual(clean_base("USA trip"), "USA trip")
         self.assertEqual(clean_base("McDonald visit"), "McDonald visit")
-        self.assertEqual(clean_base("trip to USA"), "Trip to USA")
+        self.assertEqual(clean_base("trip to USA"), "trip to USA")
+        self.assertEqual(clean_base("IS TROPICAL Lovers"), "IS TROPICAL Lovers")
 
     def test_protected_names_untouched(self):
         self.assertEqual(clean_base("IMG_1234"), "IMG_1234")
@@ -208,6 +208,20 @@ class StripReleaseTagsTests(unittest.TestCase):
         self.assertEqual(strip_release_tags("Clip Title 720p Eng Sub"), "Clip Title")
         self.assertEqual(strip_release_tags("My 4K Trip"), "My Trip")
         self.assertEqual(strip_release_tags("Show [1080p] - GRP"), "Show")
+
+    def test_an_xxx_website_is_not_cut_as_a_scene_tag(self):
+        self.assertEqual(
+            strip_release_tags("hot scene - brazzers.xxx-3"), "hot scene - brazzers.xxx-3"
+        )
+        self.assertEqual(strip_release_tags("Title.XXX.1080p.MP4-KTR"), "Title")
+
+    def test_content_flags_and_quality_labels_go(self):
+        self.assertEqual(strip_release_tags("Beach party NSFW"), "Beach party")
+        self.assertEqual(strip_release_tags("[NSFW] Beach party (18+)"), "Beach party")
+        self.assertEqual(strip_release_tags("Concert HD"), "Concert")
+        self.assertEqual(strip_release_tags("Concert (FHD) HQ"), "Concert")
+        # Only whole words: "HDR" and "Shdw" are not "HD".
+        self.assertEqual(strip_release_tags("Shdw HDRI pack"), "Shdw HDRI pack")
 
     def test_xxx_scene_tag_is_cut(self):
         self.assertEqual(strip_release_tags("Scene Title - xXx.KTR.ss"), "Scene Title")
@@ -271,7 +285,7 @@ class PlanRenamesTests(unittest.TestCase):
 
     def test_basic_example(self):
         self.touch("misty vale (1).jpg")
-        self.assertEqual(self.plan(), {"misty vale (1).jpg": "Misty vale [1].jpg"})
+        self.assertEqual(self.plan(), {"misty vale (1).jpg": "misty vale [1].jpg"})
 
     def test_release_tagged_episodes_become_a_numbered_series(self):
         tags = "(DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales"
@@ -302,6 +316,23 @@ class PlanRenamesTests(unittest.TestCase):
             },
         )
 
+    def test_websites_with_unusual_endings_move_into_the_tag(self):
+        self.touch("hot scene - brazzers.xxx-3.mp4")
+        self.touch("other/Brazzers.xxx - Hot scene.mp4")
+        self.touch("clip from site.porn.mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                "hot scene - brazzers.xxx-3.mp4": "hot scene [brazzers.xxx 3].mp4",
+                "Brazzers.xxx - Hot scene.mp4": "Hot scene [Brazzers.xxx].mp4",
+                "clip from site.porn.mp4": "clip from [site.porn].mp4",
+            },
+        )
+
+    def test_dotted_names_are_not_websites(self):
+        for stem in ("Movie.Name", "holiday.photo", "Back.To.The.Future"):
+            self.assertIsNone(parse_stem(stem).site, stem)
+
     def test_trailing_video_id_goes_into_brackets(self):
         self.touch("Jada - Keep Cool (Explicit video) 7onH1yCeTak.mp4")
         self.touch("nhac thoa than cuc hay-u9kbMXCkgyg.mp4")
@@ -311,7 +342,7 @@ class PlanRenamesTests(unittest.TestCase):
                 "Jada - Keep Cool (Explicit video) 7onH1yCeTak.mp4":
                     "Jada - Keep Cool (Explicit video) [7onH1yCeTak].mp4",
                 "nhac thoa than cuc hay-u9kbMXCkgyg.mp4":
-                    "Nhac thoa than cuc hay [u9kbMXCkgyg].mp4",
+                    "nhac thoa than cuc hay [u9kbMXCkgyg].mp4",
             },
         )
 
@@ -331,7 +362,7 @@ class PlanRenamesTests(unittest.TestCase):
 
     def test_scrambled_token_and_repeated_counter_go(self):
         self.touch("web cam Bamboo_Swetie (5) q3NUmJOI-5.mp4")
-        self.assertEqual(list(self.plan().values()), ["Web cam Bamboo Swetie [5].mp4"])
+        self.assertEqual(list(self.plan().values()), ["web cam Bamboo Swetie [5].mp4"])
 
     def test_lowercase_scrambled_token_goes(self):
         self.touch(
@@ -382,12 +413,12 @@ class PlanRenamesTests(unittest.TestCase):
     def test_part_number_stays_in_the_name_and_dimensions_go(self):
         self.touch("fantasy-8-part-4-960x540.mp4")
         self.assertEqual(
-            self.plan(), {"fantasy-8-part-4-960x540.mp4": "Fantasy 8 Part 4.mp4"}
+            self.plan(), {"fantasy-8-part-4-960x540.mp4": "fantasy 8 part 4.mp4"}
         )
 
-    def test_volume_labels_are_capitalised(self):
+    def test_volume_labels_keep_their_casing(self):
         p = parse_stem("saga vol-1")
-        self.assertEqual((p.base, p.number), ("saga Vol 1", None))
+        self.assertEqual((p.base, p.number), ("saga vol 1", None))
         self.assertEqual(parse_stem("Party - 2").number, 2)  # "Party" is not "Part"
 
     def test_dash_counter_after_a_letter_digit_code(self):
@@ -423,16 +454,16 @@ class PlanRenamesTests(unittest.TestCase):
         for n in [1, 2, 4, 5, 6, 7, 8, 9, 10, 11]:
             self.touch(f"misty vale ({n}).jpg")
         plan = self.plan()
-        self.assertEqual(plan["misty vale (1).jpg"], "Misty vale [01].jpg")
-        self.assertEqual(plan["misty vale (4).jpg"], "Misty vale [03].jpg")
-        self.assertEqual(plan["misty vale (11).jpg"], "Misty vale [10].jpg")
+        self.assertEqual(plan["misty vale (1).jpg"], "misty vale [01].jpg")
+        self.assertEqual(plan["misty vale (4).jpg"], "misty vale [03].jpg")
+        self.assertEqual(plan["misty vale (11).jpg"], "misty vale [10].jpg")
 
     def test_no_padding_under_ten(self):
         self.touch("trip (1).jpg")
         self.touch("trip (3).jpg")
         plan = self.plan()
-        self.assertEqual(plan["trip (1).jpg"], "Trip [1].jpg")
-        self.assertEqual(plan["trip (3).jpg"], "Trip [2].jpg")
+        self.assertEqual(plan["trip (1).jpg"], "trip [1].jpg")
+        self.assertEqual(plan["trip (3).jpg"], "trip [2].jpg")
 
     def test_guid_takes_folder_name(self):
         self.touch("Vacation 2019/550E8400-E29B-41D4-A716-446655440000.jpg")
@@ -453,33 +484,33 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("party.jpg")
         self.touch("Copy of party.jpg")
         plan = self.plan()
-        self.assertEqual(plan["party.jpg"], "Party.jpg")
-        self.assertEqual(plan["Copy of party.jpg"], "Party [1].jpg")
+        plan.pop("party.jpg", None)  # already clean: no rename planned
+        self.assertEqual(plan["Copy of party.jpg"], "party [1].jpg")
 
     def test_lone_copy_becomes_plain(self):
         self.touch("Copy of party.jpg")
-        self.assertEqual(self.plan(), {"Copy of party.jpg": "Party.jpg"})
+        self.assertEqual(self.plan(), {"Copy of party.jpg": "party.jpg"})
 
     def test_live_photo_mov_mirrors_still(self):
         self.touch("beach day (1).heic")
         self.touch("beach day (1).mov")
         plan = self.plan()
-        self.assertEqual(plan["beach day (1).heic"], "Beach day [1].heic")
-        self.assertEqual(plan["beach day (1).mov"], "Beach day [1].mov")
+        self.assertEqual(plan["beach day (1).heic"], "beach day [1].heic")
+        self.assertEqual(plan["beach day (1).mov"], "beach day [1].mov")
 
     def test_sidecar_follows_media(self):
         self.touch("misty vale (1).jpg")
         self.touch("misty vale (1).AAE")
         plan = self.plan()
-        self.assertEqual(plan["misty vale (1).AAE"], "Misty vale [1].aae")
+        self.assertEqual(plan["misty vale (1).AAE"], "misty vale [1].aae")
 
     def test_series_are_per_extension(self):
         self.touch("trip (1).jpg")
         self.touch("trip (3).png")
         plan = self.plan()
-        self.assertEqual(plan["trip (1).jpg"], "Trip [1].jpg")
+        self.assertEqual(plan["trip (1).jpg"], "trip [1].jpg")
         # Alone in its .png series, (3) keeps its number.
-        self.assertEqual(plan["trip (3).png"], "Trip [3].png")
+        self.assertEqual(plan["trip (3).png"], "trip [3].png")
 
     def test_dashed_name_with_dash_numbering(self):
         self.touch("Tilly-Marsh-001.jpg")
@@ -582,7 +613,7 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("trip_Watermark.jpg")
         self.assertEqual(
             self.plan(),
-            {"Beach day watermarked.mp4": "Beach day.mp4", "trip_Watermark.jpg": "Trip.jpg"},
+            {"Beach day watermarked.mp4": "Beach day.mp4", "trip_Watermark.jpg": "trip.jpg"},
         )
 
     def test_guid_folder_name_is_cleaned_like_any_other_base(self):
@@ -594,8 +625,8 @@ class PlanRenamesTests(unittest.TestCase):
             self.plan(),
             {
                 "550E8400-E29B-41D4-A716-446655440000.jpg":
-                "My holiday photos [550e8400e29b].jpg",
-                "ue73up.jpg": "My holiday photos [ue73up].jpg",
+                "my holiday photos [550e8400e29b].jpg",
+                "ue73up.jpg": "my holiday photos [ue73up].jpg",
             },
         )
 
@@ -615,15 +646,15 @@ class PlanRenamesTests(unittest.TestCase):
         os.symlink(self.root / "real_folder", self.root / "linked_folder")
         self.assertEqual(
             [(p.src.name, p.dst.name) for p in plan_folder_renames(self.root)],
-            [("real_folder", "Real folder")],
+            [("real_folder", "real folder")],
         )
 
     def test_symlinks_are_not_renamed(self):
         # The converter refuses symlinked media; the renamer now agrees.
-        self.touch("real photo.jpg")
-        os.symlink(self.root / "real photo.jpg", self.root / "link photo.jpg")
+        self.touch("real_photo.jpg")
+        os.symlink(self.root / "real_photo.jpg", self.root / "link_photo.jpg")
         os.symlink(self.root / "nowhere.jpg", self.root / "broken link.jpg")
-        self.assertEqual(self.plan(), {"real photo.jpg": "Real photo.jpg"})
+        self.assertEqual(self.plan(), {"real_photo.jpg": "real photo.jpg"})
 
     def test_an_over_long_name_is_trimmed_to_fit(self):
         self.touch("a" * 245 + ".jpg")
@@ -646,17 +677,17 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("photo\u200bshoot.jpg")
         self.touch("\u202ereversed.jpg")
         plan = self.plan()
-        self.assertEqual(plan["photo\u200bshoot.jpg"], "Photoshoot.jpg")
-        self.assertEqual(plan["\u202ereversed.jpg"], "Reversed.jpg")
+        self.assertEqual(plan["photo\u200bshoot.jpg"], "photoshoot.jpg")
+        self.assertEqual(plan["\u202ereversed.jpg"], "reversed.jpg")
 
     def test_emoji_joiners_are_preserved(self):
         # U+200D joins a family emoji into one glyph; stripping it would
         # silently split it into three separate people.
-        name = "family \U0001F468\u200d\U0001F469\u200d\U0001F467.jpg"
+        name = "family_\U0001F468\u200d\U0001F469\u200d\U0001F467.jpg"
         self.touch(name)
         self.assertEqual(
             self.plan()[name],
-            "Family \U0001F468\u200d\U0001F469\u200d\U0001F467.jpg",
+            "family \U0001F468\u200d\U0001F469\u200d\U0001F467.jpg",
         )
 
     def test_padding_widens_past_ninety_nine(self):
@@ -666,21 +697,21 @@ class PlanRenamesTests(unittest.TestCase):
             self.touch(f"shot ({i}).jpg")
         plan = self.plan()
         numeric = [plan[f"shot ({i}).jpg"] for i in range(1, 106)]
-        self.assertEqual(numeric[0], "Shot [001].jpg")
-        self.assertEqual(numeric[-1], "Shot [105].jpg")
+        self.assertEqual(numeric[0], "shot [001].jpg")
+        self.assertEqual(numeric[-1], "shot [105].jpg")
         self.assertEqual(sorted(numeric), numeric, "lexical order != numeric order")
 
     def test_padding_tracks_the_series_size(self):
         for i in range(1, 13):
             self.touch(f"a ({i}).jpg")
         plan = self.plan()
-        self.assertEqual(plan["a (1).jpg"], "A [01].jpg")
-        self.assertEqual(plan["a (12).jpg"], "A [12].jpg")
+        self.assertEqual(plan["a (1).jpg"], "a [01].jpg")
+        self.assertEqual(plan["a (12).jpg"], "a [12].jpg")
 
     def test_a_short_series_is_not_padded(self):
         for i in range(1, 4):
             self.touch(f"b ({i}).jpg")
-        self.assertEqual(self.plan()["b (1).jpg"], "B [1].jpg")
+        self.assertEqual(self.plan()["b (1).jpg"], "b [1].jpg")
 
     def test_a_parenthesised_year_is_not_a_duplicate_counter(self):
         # "The Matrix (1999)" became "The Matrix [1]" — the year was read as
@@ -693,19 +724,19 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("photo (1).jpg")
         self.touch("photo (2).jpg")
         plan = self.plan()
-        self.assertEqual(plan["photo (1).jpg"], "Photo [1].jpg")
-        self.assertEqual(plan["photo (2).jpg"], "Photo [2].jpg")
+        self.assertEqual(plan["photo (1).jpg"], "photo [1].jpg")
+        self.assertEqual(plan["photo (2).jpg"], "photo [2].jpg")
 
     def test_a_large_non_year_number_is_still_a_counter(self):
         self.touch("photo (3000).jpg")
-        self.assertEqual(self.plan(), {"photo (3000).jpg": "Photo [3000].jpg"})
+        self.assertEqual(self.plan(), {"photo (3000).jpg": "photo [3000].jpg"})
 
-    def test_initialisms_keep_their_dots_and_are_uppercased(self):
-        self.touch("R.E.M. concert.jpg")
-        self.touch("e.e. cummings.jpg")
+    def test_initialisms_keep_their_dots(self):
+        self.touch("R.E.M._concert.jpg")
+        self.touch("e.e._cummings.jpg")
         plan = self.plan()
-        self.assertNotIn("R.E.M. concert.jpg", plan)  # already sentence case
-        self.assertEqual(plan["e.e. cummings.jpg"], "E.E. cummings.jpg")
+        self.assertEqual(plan["R.E.M._concert.jpg"], "R.E.M. concert.jpg")
+        self.assertEqual(plan["e.e._cummings.jpg"], "e.e. cummings.jpg")
 
     def test_multi_letter_abbreviations_still_lose_their_dot(self):
         # Only a *single* letter before the dot marks an initialism.
@@ -713,14 +744,14 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("holiday.photo.jpg")
         plan = self.plan()
         self.assertEqual(plan["Mr. Smith.jpg"], "Mr Smith.jpg")
-        self.assertEqual(plan["holiday.photo.jpg"], "Holiday photo.jpg")
+        self.assertEqual(plan["holiday.photo.jpg"], "holiday photo.jpg")
 
     def test_a_date_stamped_name_keeps_its_clock_but_still_tidies_words(self):
         self.touch("2023-01-05 12.30.45.jpg")
-        self.touch("2023-01-05 party.jpg")
+        self.touch("2023-01-05 party_time.jpg")
         plan = self.plan()
         self.assertNotIn("2023-01-05 12.30.45.jpg", plan)  # clock intact
-        self.assertEqual(plan["2023-01-05 party.jpg"], "2023-01-05 Party.jpg")
+        self.assertEqual(plan["2023-01-05 party_time.jpg"], "2023-01-05 party time.jpg")
 
     def test_hyphenated_names_are_still_flattened(self):
         # Deliberate: once numbering is stripped, "Anne-Marie" cannot be told
@@ -729,8 +760,8 @@ class PlanRenamesTests(unittest.TestCase):
         self.assertEqual(self.plan(), {"Anne-Marie.jpg": "Anne Marie.jpg"})
 
     def test_date_stems_survive_cleanup(self):
-        self.touch("2023-01-05 party.jpg")
-        self.assertEqual(self.plan(), {"2023-01-05 party.jpg": "2023-01-05 Party.jpg"})
+        self.touch("2023-01-05_party.jpg")
+        self.assertEqual(self.plan(), {"2023-01-05_party.jpg": "2023-01-05 party.jpg"})
 
     def test_date_prefix_uses_mtime_fallback(self):
         import os
@@ -738,7 +769,7 @@ class PlanRenamesTests(unittest.TestCase):
         p = self.touch("misty vale.jpg")
         os.utime(p, (1577975400, 1577975400))  # 2020-01-02 local time
         plans = {r.src.name: r.dst.name for r in plan_renames(self.root, date_prefix=True)}
-        self.assertEqual(plans, {"misty vale.jpg": "2020-01-02 Misty vale.jpg"})
+        self.assertEqual(plans, {"misty vale.jpg": "2020-01-02 misty vale.jpg"})
 
 
 class FolderRenameTests(unittest.TestCase):
@@ -752,7 +783,7 @@ class FolderRenameTests(unittest.TestCase):
         plans = plan_folder_renames(self.root)
         self.assertEqual(
             [(p.src.name, p.dst.name) for p in plans],
-            [("beach_day", "Beach day"), ("summer_trip", "Summer trip")],
+            [("beach_day", "beach day"), ("summer_trip", "summer trip")],
         )
 
     def test_release_tags_are_stripped_from_folder_names(self):
@@ -867,7 +898,7 @@ class ApplyRenamesTests(unittest.TestCase):
         renamed, skipped, _ = apply_renames(plans, self.root, dry_run=False)
         self.assertEqual((renamed, skipped), (2, 0))
         names = sorted(p.name for p in self.root.iterdir())
-        self.assertEqual(names, ["Misty vale [1].jpg", "Misty vale.jpg"])
+        self.assertEqual(names, ["misty vale [1].jpg", "misty vale.jpg"])
         self.assertEqual(
             sorted(p.read_bytes() for p in self.root.iterdir()),
             [b"dots", b"underscore"],  # nothing overwritten
@@ -935,7 +966,7 @@ class ApplyRenamesTests(unittest.TestCase):
         self.assertEqual((renamed, skipped), (2, 0))
         self.assertEqual(
             sorted(p.name for p in self.root.iterdir()),
-            ["Trip [1].jpg", "Trip [2].jpg"],
+            ["trip [1].jpg", "trip [2].jpg"],
         )
 
     def test_dry_run_touches_nothing(self):
@@ -954,7 +985,7 @@ class ApplyRenamesTests(unittest.TestCase):
             renamed, skipped, applied = apply_renames(plans, self.root, dry_run=True)
         self.assertEqual((renamed, skipped, applied), (2, 0, []))
         output = "\n".join(logs.output)
-        self.assertIn("misty vale (1).jpg would rename -> Misty vale [1].jpg", output)
+        self.assertIn("misty vale (1).jpg would rename -> misty vale [1].jpg", output)
         self.assertIn(
             f"{Path('sub', 'Tilly-Marsh-001.jpg')} would rename -> Tilly Marsh [1].jpg",
             output,
