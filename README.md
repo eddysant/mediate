@@ -218,7 +218,13 @@ kept whole, like a camera name. An image host's size label goes too
 (`262303.xx_large.webp` → `262303.webp`): `x_large`/`xx_small` anywhere at the
 end, a bare `.large`/`.medium`/`.small`/`.thumb` only right after a number, so
 `Living.Large` keeps its word. WordPress's `-scaled` goes as well
-(`Marisa-Papen-36-scaled.webp` → `Marisa Papen [36].webp`). A repeated duplicate marker
+(`Marisa-Papen-36-scaled.webp` → `Marisa Papen [36].webp`). gfycat/redgifs-style IDs — two adjectives and an animal
+run together, as in `legalobedienttadpole` or `DarkVioletInfamousTiger` — are
+removed: from inside a name it simply goes (`Jane Doe beach
+darkvioletinfamoustiger.mp4` → `Jane Doe beach.mp4`), and a file named only
+that takes its folder's name and joins its numbered series. It is recognised by
+a list of animal names, needs 15+ letters with at least 8 before the animal, so
+`hummingbird` and `grasshopper` stay words. A repeated duplicate marker
 left in front of the counter goes (`Clip-1 (1)-005` → `Clip [5]`). Nor, on a video, is a
 spaced dash before a number of three or more digits without padding:
 `eva green - 300.mp4` is the film *300* (`Show - 01` and `Events-300` still

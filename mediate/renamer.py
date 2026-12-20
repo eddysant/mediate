@@ -346,6 +346,75 @@ def looks_random(stem: str) -> bool:
     return flips >= 2
 
 
+# gfycat/redgifs IDs are two adjectives and an animal run together
+# ("legalobedienttadpole", "DarkVioletInfamousTiger"). Adjectives are an open
+# set, so the animal is what identifies one; the list covers the common
+# animals those sites drew from.
+GFY_ANIMALS = frozenset("""
+aardvark albatross alligator alpaca anaconda angelfish anole ant anteater
+antelope ape armadillo asp auk axolotl baboon badger barnacle barracuda
+basilisk bass bat bear beaver bee beetle betafish bettong bighorn bird bison
+blackbird bluebird bluejay boa boar bobcat bonobo booby buck budgie buffalo
+bug bull bullfrog bumblebee bunny bushbaby butterfly buzzard caiman camel
+canary capybara cardinal caribou carp cat caterpillar catfish centipede
+chameleon cheetah chick chickadee chicken chimpanzee chinchilla chipmunk
+cicada civet clam clownfish cob cobra cockatiel cockatoo cockroach cod
+coelacanth collie condor coral cormorant cougar cow coyote crab crane
+crayfish cricket crocodile crow cub cuckoo curlew cuttlefish dachshund dalmatian
+deer dingo dinosaur dodo doe dog dogfish dolphin donkey dormouse dove
+dragon dragonfly drake dromedary duck dugong eagle earthworm earwig echidna
+eel egret eider eland elephant elk emu ermine falcon fawn ferret finch
+firefly fish flamingo flea fly flyingfish foal fowl fox frog gazelle gecko
+gerbil gharial gibbon gila giraffe gnat gnu goat goldfinch goldfish goose
+gopher gorilla goshawk grasshopper grebe greyhound grizzly grouse grub
+guanaco guineafowl guineapig gull guppy gyrfalcon hagfish halibut hamster
+hare harrier hart hawk hedgehog hen heron herring hippo hippopotamus hog
+hornet horse horseshoecrab hound hummingbird husky hyena ibex ibis iguana
+impala insect jackal jackrabbit jaguar jay jellyfish junebug kangaroo
+katydid kestrel killdeer killerwhale kingfisher kinkajou kitten kiwi koala
+koi komododragon kookaburra krill ladybird ladybug lamb lark leech lemming
+lemur leopard liger limpet lion lionfish lizard llama lobster locust loon
+louse lynx macaw mackerel maggot magpie mallard mamba mammoth manatee
+mandrill manta mantis marlin marmoset marmot marten mastiff mayfly meerkat
+mink minnow mole mollusk mongoose monkey moose mosquito moth mouse mule
+muskox muskrat mussel narwhal newt nightingale ocelot octopus okapi opossum
+orangutan orca oriole oryx osprey ostrich otter owl ox oyster panda
+pangolin panther parakeet parrot partridge peacock peafowl pelican penguin
+perch pheasant pig pigeon pika pike pinniped piranha platypus plover polecat
+pony poodle porcupine porpoise possum prairiedog prawn puffin pug puma
+python quail quokka rabbit raccoon ram rat rattlesnake raven reindeer
+rhino rhinoceros roadrunner robin rooster salamander salmon sandpiper
+sardine scorpion seahorse seal sealion serval shark sheep shrew shrimp
+silkworm skink skunk sloth slug snail snake snipe sparrow spider sponge
+squid squirrel stallion starfish starling stingray stinkbug stoat stork
+sturgeon swallow swan swift swordfish tadpole tamarin tapir tarantula
+tarsier termite tern terrier thrush tick tiger tigershark toad tortoise
+toucan trout tuna turkey turtle unicorn urchin vicuna viper vole vulture
+wallaby walrus warbler warthog wasp waterbuffalo weasel whale whippet
+wildcat wildebeest wolf wolverine wombat woodchuck woodpecker worm wren
+yak zebra zebu
+""".split())
+
+
+def is_word_id(token: str) -> bool:
+    """A gfycat-style ID: 15+ letters ending in an animal, with at least 8
+    letters of adjectives before it, so "hummingbird" is still a word."""
+    if len(token) < 15 or not token.isalpha():
+        return False
+    low = token.lower()
+    return any(low.endswith(a) and len(low) - len(a) >= 8 for a in GFY_ANIMALS)
+
+
+def _drop_word_ids(stem: str) -> str:
+    """Remove gfycat-style IDs from inside a name; the name never empties."""
+    parts = re.split(r"([\s_.-]+)", stem)
+    kept = [p for i, p in enumerate(parts) if not (i % 2 == 0 and is_word_id(p))]
+    if len(kept) == len(parts):
+        return stem
+    out = re.sub(r"([\s_.-])[\s_.-]+", r"\1", "".join(kept)).strip(" _.-")
+    return out or stem
+
+
 # A video-site ID (YouTube's are 11 characters) left on the end of a
 # readable name by a downloader: "Keep Cool 7onH1yCeTak", "hay-u9kbMXCkgyg".
 TRAILING_ID_RE = re.compile(r"^(?P<base>.*?\S)[ _-]+(?P<id>[A-Za-z0-9_-]{11})$")
@@ -536,7 +605,7 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
             break
         stem = m.group("base")
         dup = True
-    stem = strip_release_tags(stem)
+    stem = _drop_word_ids(strip_release_tags(stem))
     m = SIZE_SUFFIX_RE.match(stem)
     sized = bool(m) or keep_token
     if m:
@@ -1015,6 +1084,19 @@ def plan_renames(
             folder = clean_base(strip_release_tags(raw_folder)) or raw_folder or "media"
             token = core.replace("-", "").lower() if GUID_RE.match(core) else core
             randoms.append((path, folder, token, ext))
+            continue
+        if is_word_id(core):
+            # The whole name is a gfycat-style ID: like a leading ID, it is
+            # dropped, and the file takes its folder's name, numbered into
+            # that series with any others.
+            raw_folder = path.parent.name
+            folder = clean_base(strip_release_tags(raw_folder)) or "media"
+            member = _Member(path, stem, ParsedName(folder, None, True, None), folder, ext)
+            key = (path.parent, folder.casefold(), "", ext)
+            if ext == ".mov":
+                movs.append(member)
+            else:
+                groups.setdefault(key, []).append(member)
             continue
         trailing = split_trailing_id(stem)
         if trailing:

@@ -409,6 +409,16 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   they go only directly after a digit, where a title word would not sit.
   WordPress's `-scaled` (its mark on an upload it shrank) goes too, but only
   glued on by `-`/`.`/`_`: spaced, "Scaled" is a word.
+- **gfycat-style word IDs are found by their animal** (`GFY_ANIMALS`,
+  `is_word_id`): `legalobedienttadpole` is adjective+adjective+animal, and
+  adjectives are an open set, so the closed list — the animal — is the
+  signal. 15+ letters with 8+ before the animal keeps real words
+  (`hummingbird`, `parkinglotcat`, `bighippopotamus`) out. Inside a name the
+  token is dropped (`_drop_word_ids`, right after `strip_release_tags`);
+  a name that is nothing else becomes its folder's name as a *dup* member,
+  so `_assign` numbers it after the real series (a plain member would keep
+  an unnumbered slot beside `[1]`, `[2]`), and a lone one is just the folder
+  name. An animal missing from the list means the ID survives — add it.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,
