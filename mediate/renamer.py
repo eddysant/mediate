@@ -173,9 +173,17 @@ RELEASE_TAIL_RE = re.compile(
 RELEASE_DROP_RE = re.compile(
     _W_START
     + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
+    # A dashed frame size ("1920-1080") only from standard sizes, because a
+    # dashed pair of numbers is usually a year range ("1999-2005").
+    r"|(?:7680|4096|3840|2560|1920|1440|1280|1024|960|854|720|640)-"
+    r"(?:4320|2160|1440|1080|720|576|540|480|360)"
+    r"|(?:4320|2160|1440|1080|720|576|540|480|360)-"
+    r"(?:7680|4096|3840|2560|1920|1440|1280|1024|960|854)"
     r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?"
     # Content flags and quality labels that say nothing about the title.
-    r"|nsfw|nsfl|18\+|f?hd|hq)"
+    r"|nsfw|nsfl|18\+|f?hd|hq"
+    # A height glued to its quality label: "1080HD", "720p HQ".
+    r"|\d{3,4}[pi]?[ ]?(?:f?hd|hq))"
     + _W_END,
     re.IGNORECASE,
 )
@@ -276,6 +284,7 @@ def strip_release_tags(stem: str) -> str:
     # Only now tidy what the removals left behind ("Title .2019", "( )").
     stem = re.sub(r"\(\s*\)|\[\s*\]", " ", stem)
     stem = re.sub(r"[ ._]{2,}", " ", stem)
+    stem = re.sub(r"-[ ._]+-", "-", stem)  # "2024-1080HD-1" left "2024- -1"
     return stem.strip(" ._-–") or original
 
 
@@ -475,6 +484,16 @@ def strip_own_size(stem: str, path: Path) -> Optional[str]:
     return None
 
 
+# On a video, a number set off by a spaced dash with three or more digits and
+# no padding is a title ("eva green - 300", "- 1917"), not a counter: an
+# episode or download counter is small or zero-padded ("La Blue Girl - 01").
+def _titled_number(stem: str, m: "re.Match[str]") -> bool:
+    n = m.group("n")
+    sep = stem[len(m.group("base")): len(stem) - len(n)]
+    return (len(n) >= 3 and not n.startswith("0")
+            and sep[:1].isspace() and sep[-1:].isspace())
+
+
 def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> ParsedName:
     """Split a stem into base, number, copy marker and site.
 
@@ -528,6 +547,8 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
                     if (pattern in (NUM_PAREN_RE, NUM_SPACE_RE, NUM_GLUED_RE)
                             and candidate in YEAR_RANGE):
                         break  # a year: leave it in the name
+                    if not still and pattern is NUM_DASH_RE and _titled_number(stem, m):
+                        break  # "eva green - 300": the film, not download 300
                     vol = VOLUME_WORD_RE.search(m.group("base"))
                     if vol:
                         # "Saga Vol-1" is volume one, not duplicate one.
@@ -570,6 +591,11 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
         m = re.match(r"^(?P<base>.*?)[ _]*\((?P<n>\d+)\)$", stem)
         if m and int(m.group("n")) == number:
             stem = m.group("base")
+        # "...-1 (1)-005": an earlier duplicate marker, written twice, left
+        # in front of the real counter. Repeated, it cannot be a title.
+        m = re.match(r"^(?P<base>.*?\S)[\s_-]+(?P<n>\d{1,3})[ ]*\((?P=n)\)$", stem)
+        if m:
+            stem = m.group("base")
     return ParsedName(stem, number, dup, site)
 
 
@@ -593,6 +619,7 @@ INITIALISM_RE = re.compile(r"^(?:[A-Za-z]\.)+[A-Za-z]?$")
 INVISIBLE_RE = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]")
 _KEEP_DOT = "\x00"
 _KEEP_HYPHEN = "\x01"
+_KEEP_FIELD = "\x02"
 # A "+" with something other than a space or another "+" on both sides.
 PLUS_RE = re.compile(r"(?<=[^\s+])\+(?=[^\s+])")
 # A single "+" glued between two letters.
@@ -623,6 +650,60 @@ def _plus_as_space(base: str) -> str:
     return PLUS_RE.sub(" ", base) if encoded else base
 
 
+def _caseless(base: str) -> bool:
+    """A name typed with no casing to keep: no capital anywhere, no
+    lower-case initialism ("e.e. cummings"), and no word mixing letters and
+    digits, which is an ID ("tumblr nk92gedlwl1rrq7ino1"), not a person."""
+    words = base.split(" ")
+    return (not any(c.isupper() for c in base)
+            and not any(INITIALISM_RE.match(w) for w in words)
+            and not any(any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
+                        for w in words))
+
+
+def _borrow_casing(members: List["_Member"]) -> None:
+    """Give a caseless video the casing a still in its folder settled on.
+
+    Videos keep their typed casing, since their names are often sentences,
+    but "eva green (1).mp4" beside "Eva Green - Sin City.webp" names the same
+    person, and the folder has already said how that name is written. The
+    shared leading words, at least two of them or the still's whole name,
+    take the still's casing; the rest of the video's name is left as typed.
+    """
+    stills: Dict[Path, List[List[str]]] = {}
+    for m in members:
+        if m.ext in STILL_EXTS and any(c.isupper() for c in m.cleaned):
+            stills.setdefault(m.path.parent, []).append(m.cleaned.split(" "))
+    for m in members:
+        if m.ext in STILL_EXTS or not _caseless(m.cleaned):
+            continue
+        words = m.cleaned.split(" ")
+        best: List[str] = []
+        for still in stills.get(m.path.parent, ()):
+            k = 0
+            while k < min(len(words), len(still)) and words[k] == still[k].casefold():
+                k += 1
+            named = sum(1 for w in words[:k] if any(c.isalpha() for c in w))
+            if (named >= 2 or (k == len(still) and named)) and k > len(best):
+                best = still[:k]
+        if best:
+            m.cleaned = " ".join(best + words[len(best):])
+
+
+def _dash_fields(base: str) -> str:
+    """In a name spelled with underscores for spaces, a dash between two
+    multi-word fields separates them ("Demi_Moore-Margaret_Qualley" ->
+    "Demi Moore - Margaret Qualley"). A dash next to a one-word field
+    ("Anne-Marie_Photos", "The_Substance-2024") stays an ordinary separator."""
+    fields = base.split("-")
+    out = fields[0]
+    for prev, field in zip(fields, fields[1:]):
+        joined = ("_" in prev.strip("_") and "_" in field.strip("_")
+                  and prev[-1:].isalpha() and field[:1].isalpha())
+        out += (_KEEP_FIELD if joined else "-") + field
+    return out
+
+
 def clean_base(base: str, still: bool = False) -> str:
     """Tidy separators and casing. ``still`` (a still image) also capitalises
     a name typed entirely in lower case: photo sets are named after people
@@ -640,6 +721,8 @@ def clean_base(base: str, still: bool = False) -> str:
     # no spaces uses dashes as separators ("Tilly-Marsh-001").
     if re.search(r"\s", base):
         base = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", _KEEP_HYPHEN, base)
+    elif "_" in base:
+        base = _dash_fields(base)
     base = _plus_as_space(base)
     base = INITIAL_DOT_RE.sub(lambda m: m.group(1) + _KEEP_DOT, base)
     if is_dated:
@@ -652,7 +735,7 @@ def clean_base(base: str, still: bool = False) -> str:
     # "( o s  o)" -> "(o s o)": no padding just inside brackets.
     base = re.sub(r"([\(\[])\s+", r"\1", base)
     base = re.sub(r"\s+([\)\]])", r"\1", base)
-    base = base.replace(_KEEP_DOT, ".").replace(_KEEP_HYPHEN, "-")
+    base = base.replace(_KEEP_DOT, ".").replace(_KEEP_HYPHEN, "-").replace(_KEEP_FIELD, " - ")
     words = base.split(" ")
     out = []
     # Casing is kept exactly as typed: the user's names are titles,
@@ -664,15 +747,14 @@ def clean_base(base: str, still: bool = False) -> str:
     first = next((i for i, w in enumerate(words) if any(c.isalpha() for c in w)), 0)
     # A lower-case initialism ("e.e. cummings") is lower case on purpose.
     # Nor is a name carrying an ID ("tumblr nk92gedlwl1rrq7ino1") a person's.
-    capitalise = (still and not any(c.isupper() for c in base)
-                  and not any(INITIALISM_RE.match(w) for w in words)
-                  and not any(any(c.isdigit() for c in w) and any(c.isalpha() for c in w)
-                              for w in words))
+    capitalise = still and _caseless(base)
     for i, word in enumerate(words):
         if capitalise and word[:1].isalpha() and (i == first or word not in SMALL_WORDS):
             out.append(word[0].upper() + word[1:])
         elif (
             i > first
+            # After " - " a new title starts: "Demi Moore - The Substance".
+            and words[i - 1] not in ("-", "–")
             and word.lower() in SMALL_WORDS
             and word[:1].isupper() and word[1:].islower()
         ):
@@ -935,6 +1017,8 @@ def plan_renames(
         else:
             key = (path.parent, cleaned.casefold(), (parsed.site or "").casefold(), ext)
             groups.setdefault(key, []).append(member)
+
+    _borrow_casing([m for ms in groups.values() for m in ms] + movs)
 
     for path, folder, token in _shorten_tokens(randoms):
         finalize(path, f"{folder} [{token}]", path.suffix.lower())

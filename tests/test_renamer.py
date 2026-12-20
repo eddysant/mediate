@@ -246,6 +246,19 @@ class StripReleaseTagsTests(unittest.TestCase):
         ):
             self.assertEqual(strip_release_tags(stem), stem)
 
+    def test_a_dashed_frame_size_is_dropped_but_a_year_range_is_not(self):
+        self.assertEqual(
+            strip_release_tags("Olga Kurylenko - The Assassin Next Door 1920-1080"),
+            "Olga Kurylenko - The Assassin Next Door",
+        )
+        self.assertEqual(strip_release_tags("Clip 1080-1920"), "Clip")
+        for stem in ("Wars 1999-2005", "Range 1920-1980", "Show 2023-01"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
+    def test_a_height_glued_to_its_quality_label_is_dropped(self):
+        self.assertEqual(strip_release_tags("Clip 2024-1080HD-1"), "Clip 2024-1")
+        self.assertEqual(strip_release_tags("Clip 720p HQ"), "Clip")
+
     def test_scene_labels_before_the_codec_go_with_it(self):
         # "DANISH" and "WEB" sit between the title and the H264 marker.
         self.assertEqual(
@@ -554,6 +567,67 @@ class PlanRenamesTests(unittest.TestCase):
         # only throw the number away ("Events-5" is download 5).
         self.touch("Wren Tally - 2.jpg")
         self.assertEqual(self.plan(), {"Wren Tally - 2.jpg": "Wren Tally [2].jpg"})
+
+    def test_a_spaced_three_digit_number_on_a_video_is_a_title(self):
+        # "300" is the film; a counter is small or padded ("- 01").
+        self.touch("Nova Quinn - 300.mp4")
+        self.touch("Nova Quinn - 1917.mp4")
+        self.touch("Nova Quinn - 01.mp4")
+        self.touch("Nova Quinn - 02.mp4")
+        self.touch("Nova Quinn-300.mp4")
+        self.assertEqual(self.plan(), {
+            "Nova Quinn - 01.mp4": "Nova Quinn [1].mp4",
+            "Nova Quinn - 02.mp4": "Nova Quinn [2].mp4",
+            "Nova Quinn-300.mp4": "Nova Quinn [3].mp4",
+        })
+
+    def test_a_spaced_three_digit_number_on_a_still_is_a_counter(self):
+        self.touch("Wren Tally - 150.jpg")
+        self.assertEqual(self.plan(), {"Wren Tally - 150.jpg": "Wren Tally [150].jpg"})
+
+    def test_videos_borrow_the_casing_of_stills_in_their_folder(self):
+        self.touch("eva green (1).mp4")
+        self.touch("eva green (2).mp4")
+        self.touch("eva green - 300.mp4")
+        self.touch("eva green - sin city.webp")
+        self.touch("veteran destroys rookie.mp4")
+        self.touch("other/eva green live.mp4")
+        self.assertEqual(self.plan(), {
+            "eva green (1).mp4": "Eva Green [1].mp4",
+            "eva green (2).mp4": "Eva Green [2].mp4",
+            "eva green - 300.mp4": "Eva Green - 300.mp4",
+            "eva green - sin city.webp": "Eva Green - Sin City.webp",
+        })
+
+    def test_borrowed_casing_needs_two_shared_words_or_the_whole_name(self):
+        self.touch("Madonna [3].jpg")
+        self.touch("madonna live.mp4")
+        self.touch("Eva Sun.jpg")
+        self.touch("eva moon.mp4")
+        self.touch("Eva Green.jpg")
+        self.assertEqual(self.plan(), {"madonna live.mp4": "Madonna live.mp4"})
+
+    def test_underscored_fields_joined_by_dashes(self):
+        for n in ("004", "005"):
+            self.touch(f"Demi_Moore-Margaret_Qualley-The_Substance-2024-1080HD-1 (1)-{n}.mp4")
+        self.touch("Anne-Marie_Photos.mp4")
+        self.assertEqual(self.plan(), {
+            "Demi_Moore-Margaret_Qualley-The_Substance-2024-1080HD-1 (1)-004.mp4":
+                "Demi Moore - Margaret Qualley - The Substance 2024 [1].mp4",
+            "Demi_Moore-Margaret_Qualley-The_Substance-2024-1080HD-1 (1)-005.mp4":
+                "Demi Moore - Margaret Qualley - The Substance 2024 [2].mp4",
+            "Anne-Marie_Photos.mp4": "Anne Marie Photos.mp4",
+        })
+
+    def test_a_small_word_after_a_spaced_dash_starts_a_title(self):
+        self.assertEqual(clean_base("Olga Kurylenko - The Assassin"), "Olga Kurylenko - The Assassin")
+        self.assertEqual(clean_base("Belladonna.Of.Sadness"), "Belladonna of Sadness")
+
+    def test_a_repeated_duplicate_marker_before_the_counter_goes(self):
+        p = parse_stem("Clip-1 (1)-005")
+        self.assertEqual((p.base, p.number), ("Clip", 5))
+        p = parse_stem("Clip-2 (1)-005")
+        self.assertEqual((p.base, p.number), ("Clip-2 (1)", 5))
 
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")

@@ -363,6 +363,36 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   sentences the as-typed rule was made for. Because the old rule Title Cased whole libraries, `_assign` makes every member of a
   series take the casing of a member already in standard form; otherwise a
   new `misty vale (3)` would land as `misty vale [3]` beside `Misty Vale [1]`.
+- **A video borrows casing only from a still beside it** (`_borrow_casing`):
+  videos are never capitalised by rule, because their names are sentences,
+  but `eva green (1).mp4` next to `Eva Green - Sin City.webp` is the same
+  person, and the folder has already shown how the name is written. Only
+  the shared leading words take the still's casing, and only when at least
+  two of them have letters or they are the still's whole name — one common
+  first word (`eva moon` beside `Eva Sun`) is not evidence. It runs before
+  `_assign`, so a lowercase series member on disk stops counting as
+  settled instead of forcing the old casing back.
+- **A spaced dash before a 3+ digit unpadded number is a video title**
+  (`_titled_number`): `eva green - 300` was numbered `[4]` in a series of
+  `(1)`–`(3)`, losing the film. Counters are small or padded
+  (`La Blue Girl - 01`), and the unspaced `Events-300` still counts. Stills
+  keep the old reading, since `- 150` there is photo 150.
+- **Underscored fields joined by dashes are separated by " - "**
+  (`_dash_fields`): `Demi_Moore-Margaret_Qualley-The_Substance-2024` uses
+  underscores for spaces and dashes between fields, and flattening both to
+  spaces ran the people and the title together. Only a dash between two
+  fields that each contain an underscore qualifies, letter on both sides, so
+  `Anne-Marie_Photos` and `The_Substance-2024` still flatten. A small word
+  right after ` - ` keeps its capital (`- The Substance`): it opens a title,
+  so the `Belladonna.Of.Sadness` lowering does not apply there. The same
+  name had `-1 (1)-005`: a number written twice (`1 (1)`) before the
+  counter is an old duplicate marker and goes; a different pair
+  (`2 (1)`) stays, and the tidy-up collapses the `- -` a dropped `1080HD`
+  leaves.
+- **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
+  `1920-1080` is a resolution, but a dashed number pair is far more often a
+  year range, so only standard widths against standard heights qualify,
+  either orientation.
 - **"+" is a space only in a URL-encoded name** (`_plus_as_space`):
   browser downloads arrive as `Miami+Tv+Ppv+Events.mp4`, and the cleanup
   used to keep every `+`. A literal `+` is real in `C++`, `Disney+`, `1+1`
