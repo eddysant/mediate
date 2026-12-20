@@ -175,18 +175,23 @@ mediate ~/Pictures/Library --apply-plan plan.json
 
 **Cleanup** — underscores, dots and dashes become spaces (except a hyphen
 between two letters in a name that already has spaces: `Co-Ed Confidential`
-keeps it, `Tilly-Marsh-001` does not); whitespace
+keeps it, `Tilly-Marsh-001` does not, and in a name spelled with underscores
+a dash between two multi-word fields becomes ` - `:
+`Demi_Moore-Margaret_Qualley-The_Substance` → `Demi Moore - Margaret Qualley - The Substance`); whitespace
 collapses; casing is kept exactly as typed — nothing is capitalised or
 lowercased — except small words like "of" written in Title Case after the
 first word, which are lowered (`Belladonna.Of.Sadness` → `Belladonna of
-Sadness`). One exception, for still images only: a name typed with no
+Sadness`) unless they open a title after ` - ` (`Olga Kurylenko - The Assassin`). One exception, for still images only: a name typed with no
 capital at all is read as a person's name and capitalised
 (`venus williams 2.webp` → `Venus Williams [2].webp`, `ludwig van beethoven`
 → `Ludwig van Beethoven`). One typed capital anywhere (`iPhone pics`,
 `Veteran destroys rookie`) keeps the name as typed, as does a lower-case
 initialism (`e.e. cummings`) or a word mixing letters and digits (an ID,
-as in `tumblr nk92gedlwl1rrq7ino1`); videos are never capitalised, since their
-names are more often sentences. A series keeps the casing already on disk, so a library tidied by
+as in `tumblr nk92gedlwl1rrq7ino1`). Videos are not capitalised on their own,
+since their names are more often sentences, but a video typed with no capital
+takes the casing of a still in the same folder whose name begins with the
+same words — at least two of them, or the still's whole name
+(`eva green (1).mp4` beside `Eva Green - Sin City.webp` → `Eva Green [1].mp4`). A series keeps the casing already on disk, so a library tidied by
 an older, Title-Casing version does not split. Extensions are lowercased;
 Unicode is NFC-normalized. Meaningful
 punctuation is protected: initialisms keep their dots (`e.e._cummings` →
@@ -206,7 +211,11 @@ once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
 with no gap to close, renumbering it would only lose the number. Series are per
 directory + base name + site + extension. A parenthesised year is not
-numbering — `The Matrix (1999).mp4` keeps it.
+numbering — `The Matrix (1999).mp4` keeps it. A repeated duplicate marker
+left in front of the counter goes (`Clip-1 (1)-005` → `Clip [5]`). Nor, on a video, is a
+spaced dash before a number of three or more digits without padding:
+`eva green - 300.mp4` is the film *300* (`Show - 01` and `Events-300` still
+count).
 
 Still images get three more rules, because photos come in numbered sets and
 films do not: a bare space- or underscore-number counts
@@ -236,8 +245,9 @@ marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
 `Movie Name 2019`), together with the language, `WEB` and `REPACK`/`PROPER`
 labels just before that marker (`Date.Mig.Noegen.S03E06.DANISH.720p.WEB.H264-BALLIN`
 → `Date Mig Noegen S03E06`; with no marker, `Charlotte's Web` keeps its web), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
-resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`) and labels
-like `720p`, `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
+resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`, and
+`1920-1080` when both are standard frame sizes, so `1999-2005` stays) and labels
+like `720p`, `1080HD`, `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
 episode number left behind becomes the tag:
 `La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
 → `La Blue Girl [1].mp4`.
