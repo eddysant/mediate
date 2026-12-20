@@ -207,13 +207,15 @@ keeps it.
 encoder name glued on after them, everything from the first source or codec
 marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
 `Movie Name 2019`), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
-resolutions and labels like `720p`, `4K`, `Eng Sub` wherever they stand. An
+resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`) and labels
+like `720p`, `4K`, `Eng Sub` wherever they stand. An
 episode number left behind becomes the tag:
 `La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
 → `La Blue Girl [1].mp4`.
 
 **Volumes** keep their number in the name: `Saga Vol-1` → `Saga Vol 1`,
-`Saga Volume (2)` → `Saga Volume 2`, likewise `Book`.
+`Saga Volume (2)` → `Saga Volume 2`, likewise `Book` and `Part`
+(`fantasy-8-part-4-960x540` → `Fantasy 8 Part 4`).
 
 **Websites** move into the tag: `Nova-Quinn-Example.com-4` →
 `Nova Quinn [Example.com 4]`. A site forms its own series, so
