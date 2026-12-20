@@ -226,6 +226,36 @@ def looks_random(stem: str) -> bool:
     return flips >= 2
 
 
+# A video-site ID (YouTube's are 11 characters) left on the end of a
+# readable name by a downloader: "Keep Cool 7onH1yCeTak", "hay-u9kbMXCkgyg".
+TRAILING_ID_RE = re.compile(r"^(?P<base>.*?\S)[ _-]+(?P<id>[A-Za-z0-9_-]{11})$")
+
+
+def _looks_like_id(token: str) -> bool:
+    """An ID, not a word: it has a letter and switches between letters and
+    digits, or between cases mid-token, at least twice. "Masterpiece",
+    "Episode2023" and an 11-digit number do not qualify."""
+    if not any(c.isalpha() for c in token):
+        return False
+    core = token.replace("-", "").replace("_", "")
+    digit_flips = sum(1 for a, b in zip(core, core[1:]) if a.isdigit() != b.isdigit())
+    case_flips = sum(
+        1 for a, b in zip(core[1:], core[2:])
+        if a.isalpha() and b.isalpha() and a.isupper() != b.isupper()
+    )
+    return digit_flips >= 2 or case_flips >= 2
+
+
+def split_trailing_id(stem: str) -> Optional[Tuple[str, str]]:
+    """(readable base, id) when the name ends in a site ID, else None."""
+    m = TRAILING_ID_RE.match(stem)
+    if not m or not _looks_like_id(m.group("id")):
+        return None
+    if not any(c.isalpha() for c in m.group("base")):
+        return None  # nothing readable to keep: the GUID/random path's job
+    return m.group("base"), m.group("id")
+
+
 def parse_stem(stem: str) -> ParsedName:
     dup = False
     # Finder produces "Copy of Copy of X" for a copy of a copy, so strip
@@ -560,6 +590,17 @@ def plan_renames(
             folder = clean_base(strip_release_tags(raw_folder)) or raw_folder or "media"
             finalize(path, f"{folder} [{stem.lower() if GUID_RE.match(stem) else stem}]", ext)
             continue
+        trailing = split_trailing_id(stem)
+        if trailing:
+            # Kept, in brackets, rather than dropped: two downloads of the
+            # same title differ only by their ID, and dropping it would make
+            # them collide. The bracket also marks the name as settled, so a
+            # re-run leaves it alone.
+            base, video_id = trailing
+            cleaned = clean_base(strip_release_tags(base))
+            if cleaned:
+                finalize(path, f"{cleaned} [{video_id}]", ext)
+                continue
         parsed = parse_stem(stem)
         if parsed.opaque:
             if path.suffix != ext:  # already standardized: extension case only

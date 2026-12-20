@@ -14,6 +14,7 @@ from mediate.renamer import (
     plan_folder_renames,
     plan_renames,
     record_batch,
+    split_trailing_id,
     strip_release_tags,
     undo_last_batch,
 )
@@ -214,6 +215,25 @@ class StripReleaseTagsTests(unittest.TestCase):
         self.assertEqual(strip_release_tags("Movie (1999) [1080p]"), "Movie (1999)")
 
 
+class TrailingIdTests(unittest.TestCase):
+    def test_ids_are_recognised(self):
+        self.assertEqual(
+            split_trailing_id("Keep Cool 7onH1yCeTak"), ("Keep Cool", "7onH1yCeTak")
+        )
+        self.assertEqual(split_trailing_id("hay-u9kbMXCkgyg"), ("hay", "u9kbMXCkgyg"))
+        # All lowercase plus digits still reads as an ID.
+        self.assertEqual(split_trailing_id("clip a1b2c3d4e5f"), ("clip", "a1b2c3d4e5f"))
+
+    def test_words_and_numbers_are_not_ids(self):
+        for stem in (
+            "Masterpiece Collection-Masterpiece",  # an 11-letter word
+            "Highlights Episode2023",              # one letter/digit switch
+            "call 12345678901",                    # no letters
+            "7onH1yCeTak",                         # nothing readable before it
+        ):
+            self.assertIsNone(split_trailing_id(stem), stem)
+
+
 class PlanRenamesTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -261,6 +281,43 @@ class PlanRenamesTests(unittest.TestCase):
                 "Movie.Name.2019.1080p.BluRay.x264-YTS.LT.mp4": "Movie Name 2019.mp4",
                 "Scene Title - xXx.KTR.ss.mp4": "Scene Title.mp4",
                 "Clip Title 720p Eng Sub.mp4": "Clip Title.mp4",
+            },
+        )
+
+    def test_trailing_video_id_goes_into_brackets(self):
+        self.touch("Jada - Keep Cool (Explicit video) 7onH1yCeTak.mp4")
+        self.touch("nhac thoa than cuc hay-u9kbMXCkgyg.mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                "Jada - Keep Cool (Explicit video) 7onH1yCeTak.mp4":
+                    "Jada - Keep Cool (Explicit video) [7onH1yCeTak].mp4",
+                "nhac thoa than cuc hay-u9kbMXCkgyg.mp4":
+                    "Nhac thoa than cuc hay [u9kbMXCkgyg].mp4",
+            },
+        )
+
+    def test_bracketed_video_id_is_stable_on_a_second_run(self):
+        self.touch("Nhac thoa than cuc hay [u9kbMXCkgyg].mp4")
+        self.assertEqual(self.plan(), {})
+
+    def test_same_title_different_ids_do_not_collide(self):
+        self.touch("Keep Cool 7onH1yCeTak.mp4")
+        self.touch("Keep Cool u9kbMXCkgyg.mp4")
+        self.assertEqual(
+            sorted(self.plan().values()),
+            ["Keep Cool [7onH1yCeTak].mp4", "Keep Cool [u9kbMXCkgyg].mp4"],
+        )
+
+    def test_resolutions_in_brackets_go(self):
+        self.touch("IS TROPICAL- Lovers Cave (2013) (270p).mp4")
+        self.touch("Clip (2880p).mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                "IS TROPICAL- Lovers Cave (2013) (270p).mp4":
+                    "IS TROPICAL Lovers Cave (2013).mp4",
+                "Clip (2880p).mp4": "Clip.mp4",
             },
         )
 
