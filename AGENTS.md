@@ -386,7 +386,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   subtitle/audio label is *dropped* in place, since it can sit mid-title;
   audio/encode details (`AAC`, `FLACx2`, `10bit`) only count inside a
   bracketed group. A marker at the very start is dropped instead of cut at,
-  so the name never empties. The tidy-up that collapses the leftover dots
+  so the name never empties. After a cut, scene labels left at the end
+  (`RELEASE_TAIL_RE`: a language, bare `WEB`, `REPACK`/`PROPER`, as in
+  `S03E06.DANISH.720p.WEB.H264`) are peeled off too — only then, because
+  those words are ordinary in titles (`Charlotte's Web`, `The Danish
+  Girl`), and a cut is the evidence that the name is a scene name. The tidy-up that collapses the leftover dots
   runs **only when something was removed** — run unconditionally it turned
   `e.e. cummings` into `e.e cummings` and broke the initialism rule.
 - **A trailing video-site ID is bracketed, not dropped**

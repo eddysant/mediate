@@ -243,6 +243,25 @@ class StripReleaseTagsTests(unittest.TestCase):
         ):
             self.assertEqual(strip_release_tags(stem), stem)
 
+    def test_scene_labels_before_the_codec_go_with_it(self):
+        # "DANISH" and "WEB" sit between the title and the H264 marker.
+        self.assertEqual(
+            strip_release_tags("Date.Mig.Noegen.S03E06.DANISH.720p.WEB.H264-BALLIN"),
+            "Date.Mig.Noegen.S03E06",
+        )
+        self.assertEqual(
+            strip_release_tags("Show.S01E01.REPACK.PROPER.1080p.WEB.H264-X"), "Show.S01E01"
+        )
+
+    def test_scene_label_words_stay_in_a_title_with_no_cut(self):
+        self.assertEqual(strip_release_tags("Charlotte's Web"), "Charlotte's Web")
+        self.assertEqual(
+            strip_release_tags("The.Danish.Girl.2015.1080p.BluRay.x264"),
+            "The.Danish.Girl.2015",
+        )
+        # A label is never stripped down to nothing.
+        self.assertEqual(strip_release_tags("Web.x264"), "Web")
+
     def test_a_year_outside_the_release_group_survives(self):
         self.assertEqual(strip_release_tags("Movie (1999) [1080p]"), "Movie (1999)")
 
