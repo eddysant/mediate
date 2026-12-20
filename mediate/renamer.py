@@ -624,6 +624,12 @@ def _titled_number(stem: str, m: "re.Match[str]") -> bool:
             and sep[:1].isspace() and sep[-1:].isspace())
 
 
+MID_COUNTER_RE = re.compile(r"^(?P<head>.*?\S)[ ]*\((?P<n>\d{1,4})\)(?P<tail>[ ]+[-–][ ]+\S.*)$")
+# Quotation marks, straight or curly, unless between two letters or digits:
+# that is an apostrophe ("Charlotte's", "90's", "5'11").
+QUOTE_RE = re.compile(r"(?<![A-Za-z0-9])[\"“”‘’']|[\"“”‘’'](?![^\W_])")
+
+
 def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> ParsedName:
     """Split a stem into base, number, copy marker and site.
 
@@ -698,6 +704,13 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
                                 site = setno
                                 stem = label.group("base")
                     break
+            if number is None and not dup:
+                # "Name (48) - 'Title' (2022)": the counter sits before the
+                # title, not at the end. A year there stays.
+                m = MID_COUNTER_RE.match(stem)
+                if m and int(m.group("n")) not in YEAR_RANGE:
+                    number = int(m.group("n"))
+                    stem = m.group("head") + m.group("tail")
             if number is None and not dup:
                 for pattern in (COPY_PAREN_RE, COPY_TAIL_RE):
                     m = pattern.match(stem)
@@ -854,6 +867,7 @@ def clean_base(base: str, still: bool = False) -> str:
     elif "_" in base:
         base = _dash_fields(base)
     base = _plus_as_space(base)
+    base = QUOTE_RE.sub("", base)
     base = INITIAL_DOT_RE.sub(lambda m: m.group(1) + _KEEP_DOT, base)
     if is_dated:
         base = DIGIT_DOT_RE.sub(_KEEP_DOT, base)

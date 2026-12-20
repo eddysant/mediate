@@ -197,7 +197,9 @@ Unicode is NFC-normalized. Meaningful
 punctuation is protected: initialisms keep their dots (`e.e._cummings` →
 `e.e. cummings`) while a longer abbreviation is still a
 separator (`Mr. Smith` → `Mr Smith`), and a name beginning `YYYY-MM-DD` keeps
-the clock in its dots.
+the clock in its dots. Quotation marks go, straight or curly (`'Piove'` →
+`Piove`); an apostrophe between two letters or digits stays (`Charlotte's Web`,
+`5'11`).
 A URL-encoded download name has its `+` signs turned back into spaces
 (`Miami+Tv+Ppv+Events.mp4` → `Miami Tv Ppv Events.mp4`). That only applies to
 a name with no spaces in which some `+` touches a letter; in a name that has
@@ -211,7 +213,9 @@ once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
 with no gap to close, renumbering it would only lose the number. Series are per
 directory + base name + site + extension. A parenthesised year is not
-numbering — `The Matrix (1999).mp4` keeps it. Google Photos' `_Original` suffix is dropped
+numbering — `The Matrix (1999).mp4` keeps it. A counter in front of the title moves to the
+end: `Elena Di Cioccio (48) - 'Piove' (2022).mp4` → `Elena di Cioccio - Piove (2022) [48].mp4`
+(a year there stays put). Google Photos' `_Original` suffix is dropped
 (`IMG_1234_Original.jpg` → `IMG_1234.jpg`); beside the edited `IMG_1234.jpg`
 it becomes `IMG_1234 [1].jpg` instead, so neither is overwritten. A pixiv download's artwork and page (`98393712_p0`) is
 kept whole, like a camera name. An image host's size label goes too

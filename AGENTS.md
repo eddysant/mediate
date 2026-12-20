@@ -439,6 +439,14 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   was posted, not what it is. Not when followed by `.tld`: the word drop
   would leave a bare `.com` behind, and as an address the site rule already
   owns it.
+- **Quotes go, apostrophes stay** (`QUOTE_RE` in `clean_base`): a quote
+  mark is removed unless it sits between two letters or digits, which keeps
+  `Charlotte's`, `don’t`, `90's` and `5'11` (a letter-only right side was
+  tried first and turned the height into `511`). A possessive at a word's
+  end (`Jones'`) is the cost. **A counter before ` - Title` moves to the
+  end** (`MID_COUNTER_RE`), consulted only when nothing at the end counted:
+  `Name (48) - 'Piove' (2022)` ends in a year, so the trailing patterns
+  find nothing, and the `(48)` was left mid-name. A year in that slot stays.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

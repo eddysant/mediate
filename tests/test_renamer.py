@@ -746,6 +746,21 @@ class PlanRenamesTests(unittest.TestCase):
         # Stacked in an order one pass cannot peel.
         self.assertEqual(strip_release_tags("tharja.jpg.958f336e_Original"), "tharja")
 
+    def test_a_counter_before_the_title_moves_to_the_end(self):
+        self.touch("Elena Di Cioccio (48) - 'Piove' (2022).mp4")
+        self.assertEqual(self.plan(), {
+            "Elena Di Cioccio (48) - 'Piove' (2022).mp4": "Elena di Cioccio - Piove (2022) [48].mp4",
+        })
+        p = parse_stem("Route (1999) - Ride")
+        self.assertEqual((p.base, p.number), ("Route (1999) - Ride", None))
+
+    def test_quotes_go_but_apostrophes_stay(self):
+        for raw, want in (("“Hi” there", "Hi there"), ('Say "cheese"', "Say cheese"),
+                          ("Charlotte's Web", "Charlotte's Web"), ("90's hits", "90's hits"),
+                          ("don’t stop", "don’t stop"), ("Jones' house", "Jones house"),
+                          ("She is 5'11", "She is 5'11"), ("'Piove'", "Piove")):
+            self.assertEqual(clean_base(raw), want, raw)
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
