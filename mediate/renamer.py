@@ -289,17 +289,26 @@ def _drop_leading_id(stem: str) -> str:
     return stem
 
 
+EPISODE_RE = re.compile(r"S\d{1,3}(?:E\d{1,4})+", re.IGNORECASE)
 TRAILING_TOKEN_RE = re.compile(r"^(?P<base>.*\S)[\s_-]+(?P<tok>[A-Za-z0-9]{6,})$")
 
 
 def _is_scrambled(token: str) -> bool:
-    """Random-looking: a digit, and the letters switch case at least three
-    times ("q3NUmJOI"). "iPhone12" (two), "r51com" and "S01E02" (none) are
-    names, not noise."""
-    if not any(c.isdigit() for c in token):
+    """Random-looking: a digit, and either the letters switch case at least
+    three times ("q3NUmJOI") or, in 8+ characters, letters and digits
+    alternate three times ("3rn56xm0q6od1"). "iPhone12", "r51com" and
+    "S01E02" are names, not noise."""
+    if not any(c.isdigit() for c in token) or not any(c.isalpha() for c in token):
         return False
+    if EPISODE_RE.fullmatch(token):
+        return False  # "S01E02E03" is an episode code, however it churns
     letters = [c for c in token if c.isalpha()]
-    return sum(1 for a, b in zip(letters, letters[1:]) if a.isupper() != b.isupper()) >= 3
+    if sum(1 for a, b in zip(letters, letters[1:]) if a.isupper() != b.isupper()) >= 3:
+        return True
+    # All one case, but long and churning between letters and digits:
+    # "3rn56xm0q6od1". The length floor keeps "S01E02" a name.
+    flips = sum(1 for a, b in zip(token, token[1:]) if a.isdigit() != b.isdigit())
+    return len(token) >= 8 and flips >= 3
 
 
 def _drop_trailing_token(stem: str) -> str:
@@ -442,6 +451,9 @@ def clean_base(base: str) -> str:
     # (dates, ranges) survives.
     base = re.sub(r"(?<=[A-Za-z])[-–]|[-–](?=[A-Za-z])", " ", base)
     base = re.sub(r"\s+", " ", base).strip(" -–_.")
+    # "( o s  o)" -> "(o s o)": no padding just inside brackets.
+    base = re.sub(r"([\(\[])\s+", r"\1", base)
+    base = re.sub(r"\s+([\)\]])", r"\1", base)
     base = base.replace(_KEEP_DOT, ".")
     words = base.split(" ")
     out = []

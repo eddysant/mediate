@@ -397,8 +397,10 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   a site name plus `(1080)` produced `[EPORNER.COM 1080]`.
   A shorter scrambled token at the end (`_drop_trailing_token`, e.g.
   `q3NUmJOI`) is dropped once the counter is off: it needs a digit and at
-  least three case switches among its letters, so `iPhone12` (two),
-  `r51com` and `S01E02` (none) survive. A trailing `(N)` equal to the
+  least three case switches among its letters, or — all one case — 8+
+  characters alternating letters/digits three times (`3rn56xm0q6od1`).
+  `iPhone12`, `r51com` and `S01E02` survive, and episode codes
+  (`S01E02E03`, `EPISODE_RE`) are exempt however much they churn. A trailing `(N)` equal to the
   counter is then a repeat and goes; a different one (`Events (3)-10`)
   stays.
 - **Random tokens are cut to 12 characters** (`_shorten_tokens`): a 64-hex

@@ -158,6 +158,10 @@ class CleanBaseTests(unittest.TestCase):
         )
         self.assertEqual(clean_base("a1 sauce"), "a1 Sauce")
 
+    def test_no_padding_just_inside_brackets(self):
+        self.assertEqual(clean_base("Grabbing ( o s  o)"), "Grabbing (o s o)")
+        self.assertEqual(clean_base("Clip [ extra ]"), "Clip [extra]")
+
     def test_a_leading_date_does_not_take_the_capital(self):
         self.assertEqual(clean_base("2023-01-05 party time"), "2023-01-05 Party time")
 
@@ -329,8 +333,19 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("web cam Bamboo_Swetie (5) q3NUmJOI-5.mp4")
         self.assertEqual(list(self.plan().values()), ["Web cam Bamboo Swetie [5].mp4"])
 
+    def test_lowercase_scrambled_token_goes(self):
+        self.touch(
+            "KBJ pandalive paendeokeulraeseu pandaclass grabbing ( o s  o)  - 20240910"
+            " 3rn56xm0q6od1.mp4"
+        )
+        self.assertEqual(
+            list(self.plan().values()),
+            ["KBJ pandalive paendeokeulraeseu pandaclass grabbing (o s o) - 20240910.mp4"],
+        )
+
     def test_names_with_digits_are_not_scrambled_tokens(self):
-        for stem in ("Shot on iPhone12", "31 r51com day", "Show S01E02"):
+        for stem in ("Shot on iPhone12", "31 r51com day", "Show S01E02", "Show S01E02E03",
+                     "Clip 2024a0910", "Track mp3x264"):
             self.assertEqual(parse_stem(stem).base, stem)
         # A bracketed number that differs from the counter is kept.
         p = parse_stem("Ppv Events (3)-10")
