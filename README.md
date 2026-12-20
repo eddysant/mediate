@@ -211,7 +211,9 @@ once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
 with no gap to close, renumbering it would only lose the number. Series are per
 directory + base name + site + extension. A parenthesised year is not
-numbering — `The Matrix (1999).mp4` keeps it. A repeated duplicate marker
+numbering — `The Matrix (1999).mp4` keeps it. Google Photos' `_Original` suffix is dropped
+(`IMG_1234_Original.jpg` → `IMG_1234.jpg`); beside the edited `IMG_1234.jpg`
+it becomes `IMG_1234 [1].jpg` instead, so neither is overwritten. A repeated duplicate marker
 left in front of the counter goes (`Clip-1 (1)-005` → `Clip [5]`). Nor, on a video, is a
 spaced dash before a number of three or more digits without padding:
 `eva green - 300.mp4` is the film *300* (`Show - 01` and `Events-300` still
