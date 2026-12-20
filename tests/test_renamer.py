@@ -739,6 +739,67 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("photo (3000).jpg")
         self.assertEqual(self.plan(), {"photo (3000).jpg": "photo [3000].jpg"})
 
+    def test_a_bare_space_number_counts_on_a_still_image(self):
+        # "rosie huntington whiteley 2" is the second photo of a set.
+        self.touch("rosie huntington whiteley 2.webp")
+        self.assertEqual(
+            self.plan(),
+            {"rosie huntington whiteley 2.webp": "rosie huntington whiteley [2].webp"},
+        )
+
+    def test_a_bare_space_number_stays_in_a_video_title_or_a_year(self):
+        self.touch("Terminator 2.mp4")
+        self.touch("Trip 2019.jpg")
+        self.touch("Saga Vol 2.jpg")
+        self.assertEqual(self.plan(), {})
+
+    def test_digits_glued_to_a_word_count_on_a_still_image(self):
+        self.touch("pam34.webp")
+        self.touch("pam35.webp")
+        plan = self.plan()
+        self.assertEqual(plan["pam34.webp"], "pam [1].webp")
+        self.assertEqual(plan["pam35.webp"], "pam [2].webp")
+
+    def test_glued_digits_leave_brands_codes_years_and_videos_alone(self):
+        for name in ("iPhone12.jpg", "ABC123.jpg", "photo2019.jpg",
+                     "DSC0001.jpg", "clip34.mp4"):
+            self.touch(name)
+        self.assertEqual(self.plan(), {})
+
+    def test_a_set_number_before_the_counter_joins_the_tag(self):
+        for i in (1, 2):
+            self.touch(f"pamela anderson - 123 ({i}).webp")
+        self.touch("pamela anderson - 124 (1).webp")
+        plan = self.plan()
+        self.assertEqual(plan["pamela anderson - 123 (1).webp"],
+                         "pamela anderson [123 1].webp")
+        self.assertEqual(plan["pamela anderson - 123 (2).webp"],
+                         "pamela anderson [123 2].webp")
+        self.assertEqual(plan["pamela anderson - 124 (1).webp"],
+                         "pamela anderson [124 1].webp")
+
+    def test_a_parenthesised_set_number_before_a_space_counter(self):
+        self.touch("madonna (10) 1.webp")
+        self.touch("madonna (10) 2.webp")
+        self.touch("Trip (2019) 1.jpg")
+        plan = self.plan()
+        self.assertEqual(plan["madonna (10) 1.webp"], "madonna [10 1].webp")
+        self.assertEqual(plan["madonna (10) 2.webp"], "madonna [10 2].webp")
+        # A year is not a set number.
+        self.assertEqual(plan["Trip (2019) 1.jpg"], "Trip (2019) [1].jpg")
+
+    def test_a_set_tag_is_stable_on_a_rerun(self):
+        self.touch("pamela anderson [123 1].webp")
+        self.touch("pamela anderson [123 2].webp")
+        self.assertEqual(self.plan(), {})
+
+    def test_a_trailing_tilde_is_dropped(self):
+        self.touch("madonna~ (46).webp")
+        self.touch("madonna~ (47).webp")
+        plan = self.plan()
+        self.assertEqual(plan["madonna~ (46).webp"], "madonna [1].webp")
+        self.assertEqual(plan["madonna~ (47).webp"], "madonna [2].webp")
+
     def test_initialisms_keep_their_dots(self):
         self.touch("R.E.M._concert.jpg")
         self.touch("e.e._cummings.jpg")

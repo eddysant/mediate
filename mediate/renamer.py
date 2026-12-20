@@ -87,6 +87,17 @@ NUM_DASH_CODE_RE = re.compile(
     r"^(?P<base>(?:.*[\s_.-])?(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]*\d)"
     r"[ ]*[-–][ ]*(?P<n>\d+)$"
 )
+# A bare number after a space: a counter only for still images (parse_stem).
+NUM_SPACE_RE = re.compile(r"^(?P<base>.*[^\s\d])\s+(?P<n>\d{1,4})$")
+# Letters with digits glued on: "pam34". Letters lower case or capitalised
+# only, so "iPhone12" and an all-caps code ("ABC123") are not split.
+NUM_GLUED_RE = re.compile(r"^(?P<base>[A-Za-z][a-z]+)(?P<n>\d{1,4})$")
+# A set number before the counter: "pamela anderson - 123 (1)",
+# "madonna (10) 1".
+SET_LABEL_RE = re.compile(
+    r"^(?P<base>.*?[^\s\d])(?:[ ]+[-–][ ]+(?P<dash>\d{1,6})|[ ]*\((?P<paren>\d{1,6})\))$"
+)
+STILL_EXTS = PHOTO_EXTS | HEIC_EXTS | {".webp", ".avif", ".jxl"}
 COPY_OF_RE = re.compile(r"^copy of[ _]+(?P<base>.+)$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
 COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.IGNORECASE)
@@ -364,7 +375,13 @@ def _drop_trailing_token(stem: str) -> str:
     return stem
 
 
-def parse_stem(stem: str) -> ParsedName:
+def parse_stem(stem: str, still: bool = False) -> ParsedName:
+    """Split a stem into base, number, copy marker and site.
+
+    ``still`` is for still images, where a bare trailing space-number is a
+    counter ("rosie huntington whiteley 2"): photos come in numbered sets.
+    Elsewhere it is part of the title ("Terminator 2") and never counts.
+    """
     dup = False
     # Finder produces "Copy of Copy of X" for a copy of a copy, so strip
     # every leading marker rather than only the outermost one.
@@ -390,11 +407,17 @@ def parse_stem(stem: str) -> ParsedName:
         elif BRACKET_TAIL_RE.search(stem):
             return ParsedName(stem, None, dup, None, opaque=True)
         else:
-            for pattern in (NUM_PAREN_RE, NUM_DASH_RE, NUM_DASH_CODE_RE):
+            patterns = (NUM_PAREN_RE, NUM_DASH_RE, NUM_DASH_CODE_RE)
+            if still:
+                patterns += (NUM_SPACE_RE,)
+                if not PROTECTED_RE.match(stem):
+                    patterns += (NUM_GLUED_RE,)
+            for pattern in patterns:
                 m = pattern.match(stem)
                 if m:
                     candidate = int(m.group("n"))
-                    if pattern is NUM_PAREN_RE and candidate in YEAR_RANGE:
+                    if (pattern in (NUM_PAREN_RE, NUM_SPACE_RE, NUM_GLUED_RE)
+                            and candidate in YEAR_RANGE):
                         break  # a year: leave it in the name
                     vol = VOLUME_WORD_RE.search(m.group("base"))
                     if vol:
@@ -404,6 +427,16 @@ def parse_stem(stem: str) -> ParsedName:
                         break
                     number = candidate
                     stem = m.group("base")
+                    if still and pattern in (NUM_PAREN_RE, NUM_SPACE_RE):
+                        # "x - 123 (1)", "x (10) 1": the first number names
+                        # the set, the last is the counter, so it becomes
+                        # "[123 01]" the way a site would. A year stays.
+                        label = SET_LABEL_RE.match(stem)
+                        if label:
+                            setno = label.group("dash") or label.group("paren")
+                            if not (label.group("paren") and int(setno) in YEAR_RANGE):
+                                site = setno
+                                stem = label.group("base")
                     break
             if number is None and not dup:
                 for pattern in (COPY_PAREN_RE, COPY_TAIL_RE):
@@ -490,7 +523,7 @@ def clean_base(base: str) -> str:
     # Dashes become spaces when a letter is adjacent; digit-dash-digit
     # (dates, ranges) survives.
     base = re.sub(r"(?<=[A-Za-z])[-–]|[-–](?=[A-Za-z])", " ", base)
-    base = re.sub(r"\s+", " ", base).strip(" -–_.")
+    base = re.sub(r"\s+", " ", base).strip(" -–_.~")
     # "( o s  o)" -> "(o s o)": no padding just inside brackets.
     base = re.sub(r"([\(\[])\s+", r"\1", base)
     base = re.sub(r"\s+([\)\]])", r"\1", base)
@@ -753,7 +786,7 @@ def plan_renames(
             if cleaned:
                 finalize(path, f"{cleaned} [{video_id}]", ext)
                 continue
-        parsed = parse_stem(stem)
+        parsed = parse_stem(stem, still=ext in STILL_EXTS)
         if parsed.opaque:
             if path.suffix != ext:  # already standardized: extension case only
                 plans.append(Rename(path, path.with_name(stem + ext)))
