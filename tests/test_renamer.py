@@ -766,6 +766,12 @@ class PlanRenamesTests(unittest.TestCase):
             {"rosie huntington whiteley 2.webp": "Rosie Huntington Whiteley [2].webp"},
         )
 
+    def test_an_underscore_number_counts_on_a_still_image(self):
+        self.touch("Mascha_035.webp")
+        self.touch("IMG_1234.jpg")
+        self.touch("Screenshot_20230101_1234.png")
+        self.assertEqual(self.plan(), {"Mascha_035.webp": "Mascha [35].webp"})
+
     def test_a_bare_space_number_stays_in_a_video_title_or_a_year(self):
         self.touch("Terminator 2.mp4")
         self.touch("Trip 2019.jpg")

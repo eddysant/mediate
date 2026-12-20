@@ -208,8 +208,10 @@ directory + base name + site + extension. A parenthesised year is not
 numbering — `The Matrix (1999).mp4` keeps it.
 
 Still images get three more rules, because photos come in numbered sets and
-films do not: a bare space-number counts (`rosie huntington whiteley 2.webp` →
-`rosie huntington whiteley [2].webp`, while `Terminator 2.mp4` is left alone),
+films do not: a bare space- or underscore-number counts
+(`rosie huntington whiteley 2.webp` → `Rosie Huntington Whiteley [2].webp`,
+`Mascha_035.webp` → `Mascha [35].webp`, while `Terminator 2.mp4` and camera
+names like `IMG_1234` are left alone),
 digits glued to a word count (`pam34.webp` → `pam [34].webp`; `iPhone12` and
 all-caps codes like `ABC123` are not split), and a set number before the
 counter joins the tag (`pamela anderson - 123 (1).webp` and
