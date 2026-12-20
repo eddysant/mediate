@@ -193,7 +193,7 @@ spaces, a stray `+` glued between two letters goes too. `C++`, `Disney+`, `1+1`
 and `Romeo + Juliet` keep theirs.
 
 **Numbering** — `photo (1)` → `Photo [1]`, `Wren Tally - 2` → `Wren Tally [2]`,
-`Tilly-Marsh-001` → `Tilly Marsh [1]`. `Copy of X` markers join the numbering.
+`Tilly-Marsh-001` → `Tilly Marsh [1]`, `16_CF3-1` → `16 CF3 [1]`. `Copy of X` markers join the numbering.
 A series of two or more compacts to start at 1 with gaps closed, and zero-pads
 once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):

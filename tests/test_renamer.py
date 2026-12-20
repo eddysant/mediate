@@ -321,6 +321,14 @@ class PlanRenamesTests(unittest.TestCase):
             },
         )
 
+    def test_dash_counter_after_a_letter_digit_code(self):
+        self.touch("16_CF3-1.mp4")
+        self.assertEqual(self.plan(), {"16_CF3-1.mp4": "16 CF3 [1].mp4"})
+
+    def test_digit_runs_before_a_dash_are_still_not_counters(self):
+        for stem in ("2023-01-05", "IMG_1234-1", "Terminator 2-3"):
+            self.assertIsNone(parse_stem(stem).number, stem)
+
     def test_volume_and_book_numbers_stay_in_the_name(self):
         self.touch("Saga Vol-1.mp4")
         self.touch("Saga Volume (2).mp4")
