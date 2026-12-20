@@ -807,6 +807,16 @@ class PlanRenamesTests(unittest.TestCase):
         # A year is not a set number.
         self.assertEqual(plan["Trip (2019) 1.jpg"], "Trip (2019) [1].jpg")
 
+    def test_a_dash_set_and_underscore_counter_join_the_tag(self):
+        self.touch("outside-994_98.webp")
+        self.touch("trip-2019_5.jpg")
+        self.touch("clip-994_98.mp4")
+        plan = self.plan()
+        self.assertEqual(plan["outside-994_98.webp"], "Outside [994 98].webp")
+        # A year is not a set; a video is not a photo set.
+        self.assertNotIn("[", plan.get("trip-2019_5.jpg", ""))
+        self.assertNotIn("[", plan.get("clip-994_98.mp4", ""))
+
     def test_a_set_tag_is_stable_on_a_rerun(self):
         self.touch("Pamela Anderson [123 1].webp")
         self.touch("Pamela Anderson [123 2].webp")
@@ -840,6 +850,24 @@ class PlanRenamesTests(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(plan["funny_cat video.mp4"], "funny cat video.mp4")
         self.assertEqual(plan["e.e._cummings.jpg"], "e.e. cummings.jpg")
+
+    def test_a_hyphenated_word_in_a_spaced_name_keeps_its_hyphen(self):
+        self.touch("Co-Ed Confidential - s4e10.mp4")
+        self.touch("Anne-Marie at the beach 2.jpg")
+        self.touch("Tilly-Marsh-001.jpg")
+        plan = self.plan()
+        self.assertNotIn("Co-Ed Confidential - s4e10.mp4", plan)
+        self.assertEqual(plan["Anne-Marie at the beach 2.jpg"], "Anne-Marie at the beach [2].jpg")
+        # No spaces: the dashes are separators.
+        self.assertEqual(plan["Tilly-Marsh-001.jpg"], "Tilly Marsh [1].jpg")
+
+    def test_a_one_letter_word_in_a_dotted_name_is_not_an_initial(self):
+        self.touch("Black.Tie.Nights.S01E04.A.Girl.Thing.2004.DVDRip.XviD.mp4")
+        self.assertEqual(
+            self.plan(),
+            {"Black.Tie.Nights.S01E04.A.Girl.Thing.2004.DVDRip.XviD.mp4":
+             "Black Tie Nights S01E04 A Girl Thing 2004.mp4"},
+        )
 
     def test_initialisms_keep_their_dots(self):
         self.touch("R.E.M._concert.jpg")

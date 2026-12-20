@@ -173,7 +173,9 @@ mediate ~/Pictures/Library --rename-only --plan-file plan.json
 mediate ~/Pictures/Library --apply-plan plan.json
 ```
 
-**Cleanup** — underscores, dots and dashes become spaces; whitespace
+**Cleanup** — underscores, dots and dashes become spaces (except a hyphen
+between two letters in a name that already has spaces: `Co-Ed Confidential`
+keeps it, `Tilly-Marsh-001` does not); whitespace
 collapses; casing is kept exactly as typed — nothing is capitalised or
 lowercased — except small words like "of" written in Title Case after the
 first word, which are lowered (`Belladonna.Of.Sadness` → `Belladonna of
@@ -211,7 +213,8 @@ films do not: a bare space-number counts (`rosie huntington whiteley 2.webp` →
 digits glued to a word count (`pam34.webp` → `pam [34].webp`; `iPhone12` and
 all-caps codes like `ABC123` are not split), and a set number before the
 counter joins the tag (`pamela anderson - 123 (1).webp` and
-`madonna (10) 1.webp` → `pamela anderson [123 01].webp`, `madonna [10 1].webp`).
+`madonna (10) 1.webp` → `pamela anderson [123 01].webp`, `madonna [10 1].webp`;
+`outside-994_98.webp` → `Outside [994 98].webp`).
 Years are never read as either number. A stray `~` at the end of a name is
 dropped.
 
