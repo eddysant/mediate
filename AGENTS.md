@@ -422,7 +422,9 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   (already standardized, e.g. a GUID tag) and only the extension case is
   touched — that's what makes re-runs idempotent. Dash-numbers require a
   non-digit before the dash (`Tilly-Marsh-001` numbers, `2023-01-05` does
-  not); a bare space-number (`Terminator 2`) is never numbering. `SITE_RE`
+  not) — except after a letter-and-digit code (`NUM_DASH_CODE_RE`:
+  `16_CF3-1` → `16 CF3 [1]`), where the word before the dash has a letter,
+  so a pure digit run (`2023-01`, `IMG_1234`, `Terminator 2`) never counts; a bare space-number (`Terminator 2`) is never numbering. `SITE_RE`
   domain labels deliberately exclude dashes — in filenames a dash is a
   separator, not part of a hyphenated domain.
 - **Padding tracks the current series size** — width is the digit count of

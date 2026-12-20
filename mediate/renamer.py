@@ -79,6 +79,14 @@ YEAR_RANGE = range(1900, 2100)
 # Dash-number needs a non-digit, non-space char before the dash, so date
 # stems like "2023-01-05" don't lose their day.
 NUM_DASH_RE = re.compile(r"^(?P<base>.*?[^\s\d])[ ]*[-–][ ]*(?P<n>\d+)$")
+# ...unless the word before the dash is a code with a letter in it
+# ("16_CF3-1": CF3 is a name, the 1 a counter). Its last character is then a
+# digit, so NUM_DASH_RE refuses it; a run of digits alone ("2023-01",
+# "IMG_1234") still never qualifies.
+NUM_DASH_CODE_RE = re.compile(
+    r"^(?P<base>(?:.*[\s_.-])?(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]*\d)"
+    r"[ ]*[-–][ ]*(?P<n>\d+)$"
+)
 COPY_OF_RE = re.compile(r"^copy of[ _]+(?P<base>.+)$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
 COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.IGNORECASE)
@@ -282,7 +290,7 @@ def parse_stem(stem: str) -> ParsedName:
         elif BRACKET_TAIL_RE.search(stem):
             return ParsedName(stem, None, dup, None, opaque=True)
         else:
-            for pattern in (NUM_PAREN_RE, NUM_DASH_RE):
+            for pattern in (NUM_PAREN_RE, NUM_DASH_RE, NUM_DASH_CODE_RE):
                 m = pattern.match(stem)
                 if m:
                     candidate = int(m.group("n"))
