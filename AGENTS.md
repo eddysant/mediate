@@ -409,6 +409,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   they go only directly after a digit, where a title word would not sit.
   WordPress's `-scaled` (its mark on an upload it shrank) goes too, but only
   glued on by `-`/`.`/`_`: spaced, "Scaled" is a word.
+  Two orderings hid a size until 0.25.5: `SIZE_SUFFIX_RE` wanted the size
+  straight after the ID, but tumblr puts a revision (`_r1`) between them;
+  and `strip_own_size` runs on the raw stem, before `strip_release_tags`,
+  so `_1280_Original` never ended in its number. It now strips
+  `_Original` itself first.
 - **gfycat-style word IDs are found by their animal** (`GFY_ANIMALS`,
   `is_word_id`): `legalobedienttadpole` is adjective+adjective+animal, and
   adjectives are an open set, so the closed list — the animal — is the

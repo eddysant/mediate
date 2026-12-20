@@ -704,6 +704,18 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("Jane Doe/legalobedienttadpole.mp4")
         self.assertEqual(self.plan(), {"legalobedienttadpole.mp4": "Jane Doe.mp4"})
 
+    def test_tumblr_revision_and_original_around_a_size(self):
+        self.touch("tumblr_oq99t9VSva1u8gax7o1_r1_1280_Original.webp")
+        self.touch("tumblr_oq99t9VSva1u8gax7o2_500.webp")
+        self.assertEqual(self.plan(), {
+            "tumblr_oq99t9VSva1u8gax7o1_r1_1280_Original.webp": "tumblr oq99t9VSva1u8gax7o1 r1.webp",
+            "tumblr_oq99t9VSva1u8gax7o2_500.webp": "tumblr oq99t9VSva1u8gax7o2.webp",
+        })
+
+    def test_own_size_is_found_behind_original(self):
+        self.touch("Beach 853_Original.webp").write_bytes(webp_vp8x(853, 640))
+        self.assertEqual(self.plan(), {"Beach 853_Original.webp": "Beach.webp"})
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
