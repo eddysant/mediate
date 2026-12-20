@@ -221,7 +221,11 @@ end, a bare `.large`/`.medium`/`.small`/`.thumb` only right after a number, so
 (`Marisa-Papen-36-scaled.webp` → `Marisa Papen [36].webp`). A tumblr revision marker between the ID and the size
 does not hide the size (`tumblr_<id>_r1_1280_Original.webp` → `tumblr <id> r1.webp`). A web cache's
 eight-character hex hash after a dot goes as well (`tharja p (4)_Original.958f336e.webp`
-→ `Tharja P [4].webp`); `.20240910` and `.deadbeef` are not hashes. gfycat/redgifs-style IDs — two adjectives and an animal
+→ `Tharja P [4].webp`), as does an MD5/SHA one, and so does the extension of
+the file a conversion was made from (`beach day.jpg.webp` → `Beach Day.webp`,
+`CD8B3329.JPG.<md5>.webp` → `<folder> [CD8B3329].webp`, its random name
+handled like any other); `.20240910` and `.deadbeef` are not hashes, and only
+media extensions count, so `holiday.photo` keeps its ending. gfycat/redgifs-style IDs — two adjectives and an animal
 run together, as in `legalobedienttadpole` or `DarkVioletInfamousTiger` — are
 removed: from inside a name it simply goes (`Jane Doe beach
 darkvioletinfamoustiger.mp4` → `Jane Doe beach.mp4`), and a file named only
