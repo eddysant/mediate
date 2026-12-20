@@ -257,15 +257,32 @@ ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
 
 # A web cache's content hash after a dot: "tharja p (4)_Original.958f336e".
 # Exactly eight hex digits with a letter and a digit, so ".20240910" stays.
-HASH_TAIL_RE = re.compile(r"\.(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}$", re.IGNORECASE)
+# Also an MD5/SHA-1/SHA-256 ("CD8B3329.JPG.da8539b6…": 32 digits).
+HASH_TAIL_RE = re.compile(
+    r"\.(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])(?:[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$",
+    re.IGNORECASE,
+)
+# The extension of the file this one was made from, left in its name
+# ("photo.jpg.webp", "CD8B3329.JPG.<hash>"): only a media extension, so
+# "Mr.Smith" and "holiday.photo" keep their ending.
+INNER_EXT_RE = re.compile(
+    r"(?<=\S)\.(?:" + "|".join(sorted((e[1:] for e in RENAME_EXTS), key=len, reverse=True))
+    + r")$",
+    re.IGNORECASE,
+)
 
 
 def _strip_host_suffixes(stem: str) -> str:
     """What hosts and photo apps glue on after the name, outermost first: a
-    cache hash, Google Photos' "_Original", a size label ("xx_large")."""
-    for pattern in (HASH_TAIL_RE, ORIGINAL_TAIL_RE, SIZE_LABEL_RE):
-        stem = pattern.sub("", stem) or stem
-    return stem
+    cache hash, the source file's extension, Google Photos' "_Original", a
+    size label ("xx_large"). Repeated, since they stack
+    ("photo.jpg.958f336e_Original")."""
+    while True:
+        before = stem
+        for pattern in (HASH_TAIL_RE, INNER_EXT_RE, ORIGINAL_TAIL_RE, SIZE_LABEL_RE):
+            stem = pattern.sub("", stem) or stem
+        if stem == before:
+            return stem
 
 
 def strip_release_tags(stem: str) -> str:

@@ -731,6 +731,21 @@ class PlanRenamesTests(unittest.TestCase):
         for stem in ("Party.20240910", "Clip.deadbeef", "Clip.958f336e1"):
             self.assertEqual(strip_release_tags(stem), stem)
 
+    def test_a_source_extension_and_long_hash_are_dropped(self):
+        self.touch("Holiday/CD8B3329.JPG.da8539b6248e95fbc17323b3f94b1596.webp")
+        self.touch("Holiday/beach day.jpg.webp")
+        self.touch("Holiday/clip.MOV.mp4")
+        self.touch("Holiday/Mr.Smith.webp")
+        self.assertEqual(self.plan(), {
+            "CD8B3329.JPG.da8539b6248e95fbc17323b3f94b1596.webp": "Holiday [CD8B3329].webp",
+            "beach day.jpg.webp": "Beach Day.webp",
+            "clip.MOV.mp4": "clip.mp4",
+            "Mr.Smith.webp": "Mr Smith.webp",
+        })
+        self.assertEqual(strip_release_tags("holiday.photo"), "holiday.photo")
+        # Stacked in an order one pass cannot peel.
+        self.assertEqual(strip_release_tags("tharja.jpg.958f336e_Original"), "tharja")
+
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
         self.assertEqual(self.plan(), {})
