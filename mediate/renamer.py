@@ -187,6 +187,9 @@ RELEASE_DROP_RE = re.compile(
     r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?"
     # Content flags and quality labels that say nothing about the title.
     r"|nsfw|nsfl|18\+|f?hd|hq"
+    # Where it was posted, not what it is; as a web address ("onlyfans.com")
+    # it is left to the site rule.
+    r"|(?:patreon|only[ ._-]?fans|fansly|many[ ._-]?vids)(?!\.[A-Za-z]{2,})"
     # A height glued to its quality label: "1080HD", "720p HQ".
     r"|\d{3,4}[pi]?[ ]?(?:f?hd|hq))"
     + _W_END,

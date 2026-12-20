@@ -263,7 +263,8 @@ labels just before that marker (`Date.Mig.Noegen.S03E06.DANISH.720p.WEB.H264-BAL
 → `Date Mig Noegen S03E06`; with no marker, `Charlotte's Web` keeps its web), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
 resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`, and
 `1920-1080` when both are standard frame sizes, so `1999-2005` stays) and labels
-like `720p`, `1080HD`, `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
+like `720p`, `1080HD`, platform names (`Patreon`, `OnlyFans`, `Fansly`,
+`ManyVids` — as a web address they stay a site tag), `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
 episode number left behind becomes the tag:
 `La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
 → `La Blue Girl [1].mp4`.
