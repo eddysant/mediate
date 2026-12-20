@@ -389,6 +389,9 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   the name opaque and stable on re-runs. An 11-character token only counts
   if it has a letter and switches letter/digit or case at least twice, so
   `Masterpiece`, `Episode2023` and an 11-digit number stay words. A
+  token written twice at the end (`#3ltc5rczrk22x 3ltc5rczrk22x`,
+  `REPEATED_TOKEN_RE`) is bracketed once whatever its length — repeated,
+  it is plainly the file's ID — but needs a digit, so `bye bye` stays. A
   *leading* ID (`_drop_leading_id`, after the site is pulled out) is
   dropped instead: names that then coincide group into one series and are
   numbered, so nothing is overwritten. `(1080)` and the other standard

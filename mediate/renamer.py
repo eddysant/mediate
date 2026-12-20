@@ -294,8 +294,21 @@ def _looks_like_id(token: str) -> bool:
     return digit_flips >= 2 or case_flips >= 2
 
 
+# The same token twice at the end, "#tok tok": a post ID that a downloader
+# wrote into both the title and the file name.
+REPEATED_TOKEN_RE = re.compile(
+    r"^(?P<base>.*?\S)[\s_-]+#?(?P<id>[A-Za-z0-9]{6,})[\s_-]+#?(?P=id)$", re.IGNORECASE
+)
+
+
 def split_trailing_id(stem: str) -> Optional[Tuple[str, str]]:
     """(readable base, id) when the name ends in a site ID, else None."""
+    m = REPEATED_TOKEN_RE.match(stem)
+    if (
+        m and any(c.isdigit() for c in m.group("id"))
+        and any(c.isalpha() for c in m.group("base"))
+    ):
+        return m.group("base"), m.group("id")
     m = TRAILING_ID_RE.match(stem)
     if not m or not _looks_like_id(m.group("id")):
         return None

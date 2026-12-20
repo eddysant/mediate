@@ -386,6 +386,14 @@ class PlanRenamesTests(unittest.TestCase):
         self.assertEqual(parse_stem("photo (12)").number, 12)
         self.assertIsNone(parse_stem("Clip (720)").number)
 
+    def test_a_repeated_token_is_kept_once_in_brackets(self):
+        self.touch("Bluesky video #3ltc5rczrk22x 3ltc5rczrk22x.mp4")
+        self.assertEqual(
+            list(self.plan().values()), ["Bluesky video [3ltc5rczrk22x].mp4"]
+        )
+        # A repeated plain word is not an ID.
+        self.assertIsNone(split_trailing_id("Say bye bye"))
+
     def test_bracketed_video_id_is_stable_on_a_second_run(self):
         self.touch("Nhac thoa than cuc hay [u9kbMXCkgyg].mp4")
         self.assertEqual(self.plan(), {})
