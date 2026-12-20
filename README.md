@@ -214,7 +214,10 @@ directory + base name + site + extension. A parenthesised year is not
 numbering — `The Matrix (1999).mp4` keeps it. Google Photos' `_Original` suffix is dropped
 (`IMG_1234_Original.jpg` → `IMG_1234.jpg`); beside the edited `IMG_1234.jpg`
 it becomes `IMG_1234 [1].jpg` instead, so neither is overwritten. A pixiv download's artwork and page (`98393712_p0`) is
-kept whole, like a camera name. A repeated duplicate marker
+kept whole, like a camera name. An image host's size label goes too
+(`262303.xx_large.webp` → `262303.webp`): `x_large`/`xx_small` anywhere at the
+end, a bare `.large`/`.medium`/`.small`/`.thumb` only right after a number, so
+`Living.Large` keeps its word. A repeated duplicate marker
 left in front of the counter goes (`Clip-1 (1)-005` → `Clip [5]`). Nor, on a video, is a
 spaced dash before a number of three or more digits without padding:
 `eva green - 300.mp4` is the film *300* (`Show - 01` and `Events-300` still
