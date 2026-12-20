@@ -119,7 +119,7 @@ RELEASE_CUT_RE = re.compile(
 # sit in the middle of a name that carries on afterwards.
 RELEASE_DROP_RE = re.compile(
     _W_START
-    + r"(?:\d{3,4}x\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd"
+    + r"(?:\d{3,4}x\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
     r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?)"
     + _W_END,
     re.IGNORECASE,
@@ -557,6 +557,36 @@ def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]
             yield m, m.cleaned + _tag(m.parsed.site, n, width)
 
 
+# A random token kept in a name is cut to this many characters: a 64-digit
+# hash identifies the file no better than its first dozen, and makes every
+# name unreadable.
+TOKEN_KEEP = 12
+
+
+def _shorten_tokens(
+    randoms: List[Tuple[Path, str, str, str]]
+) -> Iterator[Tuple[Path, str, str]]:
+    """Yield (path, folder, token) with each token cut to TOKEN_KEEP chars.
+
+    Where two tokens in one folder (same folder name and extension) share
+    that prefix, just those are lengthened until they differ: numbering them
+    instead would discard the part of the token that tells them apart.
+    Compared case-folded, because APFS is case-insensitive.
+    """
+    groups: Dict[Tuple, List[Tuple[Path, str, str]]] = {}
+    for path, folder, token, ext in randoms:
+        groups.setdefault((path.parent, folder.casefold(), ext), []).append((path, folder, token))
+    for members in groups.values():
+        folded = [token.casefold() for _, _, token in members]
+        for i, (path, folder, token) in enumerate(members):
+            keep = TOKEN_KEEP
+            for j, other in enumerate(folded):
+                if j != i:
+                    shared = len(os.path.commonprefix([folded[i], other]))
+                    keep = max(keep, shared + 1)
+            yield path, folder, token[:keep]
+
+
 def plan_renames(
     root: Path, date_prefix: bool = False, exclude: Iterable[Path] = ()
 ) -> List[Rename]:
@@ -565,6 +595,7 @@ def plan_renames(
     groups: Dict[Tuple, List[_Member]] = {}
     movs: List[_Member] = []
     sidecars: List[Path] = []
+    randoms: List[Tuple[Path, str, str, str]] = []
 
     def finalize(path: Path, new_stem: str, ext: str) -> str:
         if date_prefix and not DATE_START_RE.match(new_stem):
@@ -581,14 +612,18 @@ def plan_renames(
         if ext not in RENAME_EXTS:
             continue
         stem = path.name[: -len(path.suffix)] if path.suffix else path.name
-        if GUID_RE.match(stem) or looks_random(stem):
+        # Noise such as "_watermarked" is stripped first, or a hash carrying
+        # it would not be recognised as the random token it is.
+        core = strip_release_tags(stem)
+        if GUID_RE.match(core) or looks_random(core):
             # The folder name goes through the same cleanup the file would
             # have had; otherwise --rename-folders tidies the directory to
             # "My Holiday Photos" while the files inside still read
             # "my_holiday_photos [<guid>]".
             raw_folder = path.parent.name
             folder = clean_base(strip_release_tags(raw_folder)) or raw_folder or "media"
-            finalize(path, f"{folder} [{stem.lower() if GUID_RE.match(stem) else stem}]", ext)
+            token = core.replace("-", "").lower() if GUID_RE.match(core) else core
+            randoms.append((path, folder, token, ext))
             continue
         trailing = split_trailing_id(stem)
         if trailing:
@@ -615,6 +650,9 @@ def plan_renames(
         else:
             key = (path.parent, cleaned.casefold(), (parsed.site or "").casefold(), ext)
             groups.setdefault(key, []).append(member)
+
+    for path, folder, token in _shorten_tokens(randoms):
+        finalize(path, f"{folder} [{token}]", path.suffix.lower())
 
     final_stems: Dict[Tuple[Path, str], str] = {}
     for member, final_stem in _assign(groups):

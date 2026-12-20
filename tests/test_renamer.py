@@ -363,7 +363,7 @@ class PlanRenamesTests(unittest.TestCase):
             self.plan(),
             {
                 "550E8400-E29B-41D4-A716-446655440000.jpg":
-                "Vacation 2019 [550e8400-e29b-41d4-a716-446655440000].jpg"
+                "Vacation 2019 [550e8400e29b].jpg"
             },
         )
 
@@ -472,6 +472,42 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("Nova/ue73up.jpg")
         self.assertEqual(self.plan(), {"ue73up.jpg": "Nova [ue73up].jpg"})
 
+    def test_long_random_tokens_are_cut_to_twelve_characters(self):
+        self.touch("Folder/mxookmlf40d61.webp")
+        self.touch(
+            "Folder/15bf4a6e135d4494e3a05a761da93524fee87226eee7f593d78222a1539fc685"
+            "_watermarked.mp4"
+        )
+        self.assertEqual(
+            sorted(self.plan().values()),
+            ["Folder [15bf4a6e135d].mp4", "Folder [mxookmlf40d6].webp"],
+        )
+
+    def test_tokens_sharing_twelve_characters_are_lengthened_until_they_differ(self):
+        self.touch("Folder/15bf4a6e135d4494e3a05a.mp4")
+        self.touch("Folder/15bf4a6e135d0000aaaa.mp4")
+        self.touch("Folder/a1b2c3d4e5f6a7b8c9.mp4")  # unaffected by the clash
+        self.assertEqual(
+            sorted(self.plan().values()),
+            [
+                "Folder [15bf4a6e135d0].mp4",
+                "Folder [15bf4a6e135d4].mp4",
+                "Folder [a1b2c3d4e5f6].mp4",
+            ],
+        )
+
+    def test_shortened_token_is_stable_on_a_second_run(self):
+        self.touch("Folder/Folder [15bf4a6e135d].mp4")
+        self.assertEqual(self.plan(), {})
+
+    def test_watermarked_is_stripped_as_noise(self):
+        self.touch("Beach day watermarked.mp4")
+        self.touch("trip_Watermark.jpg")
+        self.assertEqual(
+            self.plan(),
+            {"Beach day watermarked.mp4": "Beach day.mp4", "trip_Watermark.jpg": "Trip.jpg"},
+        )
+
     def test_guid_folder_name_is_cleaned_like_any_other_base(self):
         # Otherwise --rename-folders tidies the directory to "My Holiday
         # Photos" while the files inside still read "my_holiday_photos".
@@ -481,7 +517,7 @@ class PlanRenamesTests(unittest.TestCase):
             self.plan(),
             {
                 "550E8400-E29B-41D4-A716-446655440000.jpg":
-                "My holiday photos [550e8400-e29b-41d4-a716-446655440000].jpg",
+                "My holiday photos [550e8400e29b].jpg",
                 "ue73up.jpg": "My holiday photos [ue73up].jpg",
             },
         )
