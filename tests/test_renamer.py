@@ -775,6 +775,15 @@ class PlanRenamesTests(unittest.TestCase):
         self.touch("Screenshot_20230101_1234.png")
         self.assertEqual(self.plan(), {"Mascha_035.webp": "Mascha [35].webp"})
 
+    def test_a_counter_after_a_year_counts_on_a_still_image(self):
+        self.touch("sasha grey playboy 2009 10.webp")
+        self.touch("party 2023 01 05.jpg")
+        plan = self.plan()
+        self.assertEqual(plan["sasha grey playboy 2009 10.webp"],
+                         "Sasha Grey Playboy 2009 [10].webp")
+        # Not after a year: a date's month and day stay put.
+        self.assertNotIn("[", plan.get("party 2023 01 05.jpg", ""))
+
     def test_a_bare_space_number_stays_in_a_video_title_or_a_year(self):
         self.touch("Terminator 2.mp4")
         self.touch("Trip 2019.jpg")

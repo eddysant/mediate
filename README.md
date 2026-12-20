@@ -211,7 +211,9 @@ numbering — `The Matrix (1999).mp4` keeps it.
 Still images get three more rules, because photos come in numbered sets and
 films do not: a bare space- or underscore-number counts
 (`rosie huntington whiteley 2.webp` → `Rosie Huntington Whiteley [2].webp`,
-`Mascha_035.webp` → `Mascha [35].webp`, while `Terminator 2.mp4` and camera
+`Mascha_035.webp` → `Mascha [35].webp`, `sasha grey playboy 2009 10.webp` →
+`Sasha Grey Playboy 2009 [10].webp` — a number after a year counts, though
+not the month and day of a date — while `Terminator 2.mp4` and camera
 names like `IMG_1234` are left alone),
 digits glued to a word count (`pam34.webp` → `pam [34].webp`; `iPhone12` and
 all-caps codes like `ABC123` are not split), and a set number before the
