@@ -70,8 +70,12 @@ jobs:
           MEDIATE_CONFIG: /nonexistent
         run: python -m unittest discover tests -v
 
+  # Releases on a pushed v* tag, or on a push to main whose packaged version
+  # has no tag yet — so merging a version bump is the whole release, and it
+  # can be cut from a session that may only push a branch. The tag is then
+  # created by `gh release create --target`, from GitHub's side.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -83,8 +87,23 @@ jobs:
           python-version: "3.12"
       - name: Resolve version
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            VERSION=${GITHUB_REF_NAME#v}
+          else
+            VERSION=$(python -c 'import mediate; print(mediate.__version__)')
+            # Most pushes to main change no version: release nothing.
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
+              echo "v$VERSION is already tagged; nothing to release"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
       - name: Check the tag matches the packaged version
+        if: steps.version.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -92,11 +111,12 @@ jobs:
           PROJ=$(python -c 'import tomllib,pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')
           echo "tag=$VERSION mediate.__version__=$PKG pyproject=$PROJ"
           if [ "$PKG" != "$VERSION" ] || [ "$PROJ" != "$VERSION" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match __init__.py ($PKG) and/or pyproject.toml ($PROJ); bump both before tagging"
+            echo "::error::tag v${VERSION} does not match __init__.py ($PKG) and/or pyproject.toml ($PROJ); bump both before tagging"
             exit 1
           fi
       - name: Build zipapp
         id: zipapp
+        if: steps.version.outputs.skip != 'true'
         run: |
           mkdir -p build/zipapp dist
           cp -R mediate build/zipapp/mediate
@@ -107,9 +127,11 @@ jobs:
           test "$(./dist/mediate.pyz --version)" = "mediate ${{ steps.version.outputs.version }}"
           echo "sha256=$(sha256sum dist/mediate.pyz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Create release
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/mediate.pyz \
+          gh release create "${{ steps.version.outputs.tag }}" dist/mediate.pyz \
+            --target "$GITHUB_SHA" \
             --title "mediate ${{ steps.version.outputs.version }}" \
             --generate-notes
