@@ -156,17 +156,17 @@ class RenamePhaseTests(MainTestCase):
         code, out = run_main([str(self.root), "--rename-only"])
         self.assertEqual(code, 0)
         self.assertFalse(source.exists())
-        self.assertTrue((self.root / "Misty Vale [1].jpg").exists())
+        self.assertTrue((self.root / "Misty vale [1].jpg").exists())
         self.assertIn("renamed", out)
 
     def test_rename_only_dry_run_lists_renames_and_changes_nothing(self):
         source = self.touch("misty vale (1).jpg")
         code, out = run_main([str(self.root), "--rename-only", "--dry-run"])
         self.assertEqual(code, 0)
-        self.assertIn("misty vale (1).jpg would rename -> Misty Vale [1].jpg", out)
+        self.assertIn("misty vale (1).jpg would rename -> Misty vale [1].jpg", out)
         self.assertIn("1 file(s) and 0 folder(s) would be renamed", out)
         self.assertTrue(source.exists(), "a dry run must not rename")
-        self.assertFalse((self.root / "Misty Vale [1].jpg").exists())
+        self.assertFalse((self.root / "Misty vale [1].jpg").exists())
         self.assertFalse(
             (self.root / ".mediate-renames.json").exists(),
             "a dry run must not record an undo batch",
@@ -188,7 +188,7 @@ class RenamePhaseTests(MainTestCase):
         self.assertTrue(plan.exists())
         code, _ = run_main([str(self.root), "--apply-plan", str(plan)])
         self.assertEqual(code, 0)
-        self.assertTrue((self.root / "Misty Vale [1].jpg").exists())
+        self.assertTrue((self.root / "Misty vale [1].jpg").exists())
 
     def test_a_bad_plan_path_is_a_usage_error(self):
         code, out = run_main([str(self.root), "--apply-plan", str(self.root / "no.json")])
