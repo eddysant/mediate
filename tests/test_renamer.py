@@ -11,6 +11,7 @@ from mediate.renamer import (
     Rename,
     apply_renames,
     clean_base,
+    is_word_id,
     looks_random,
     media_dimensions,
     parse_stem,
@@ -674,6 +675,34 @@ class PlanRenamesTests(unittest.TestCase):
     def test_a_wordpress_scaled_upload_is_numbered(self):
         self.touch("Marisa-Papen-36-scaled.webp")
         self.assertEqual(self.plan(), {"Marisa-Papen-36-scaled.webp": "Marisa Papen [36].webp"})
+
+    def test_gfycat_word_ids_are_recognised(self):
+        for tok in ("legalobedienttadpole", "soulfulpleasingbubblefish",
+                    "DarkVioletInfamousTiger", "differentboldgyrfalcon"):
+            self.assertTrue(is_word_id(tok), tok)
+        for tok in ("hummingbird", "grasshopper", "Jane", "legalobedient2tadpole",
+                    "parkinglotcat", "bighippopotamus",
+                    "supercalifragilistic"):
+            self.assertFalse(is_word_id(tok), tok)
+
+    def test_gfycat_word_ids_are_removed(self):
+        self.touch("Jane Doe/Jane Doe [3].mp4")
+        self.touch("Jane Doe/legalobedienttadpole.mp4")
+        self.touch("Jane Doe/SoulfulPleasingBubblefish.mp4")
+        self.touch("Jane Doe/Jane Doe beach darkvioletinfamoustiger.mp4")
+        self.touch("Jane Doe/differentboldgyrfalcon - Jane Doe shower.mp4")
+        self.touch("Jane Doe/hummingbird.mp4")
+        self.assertEqual(self.plan(), {
+            "Jane Doe [3].mp4": "Jane Doe [1].mp4",
+            "SoulfulPleasingBubblefish.mp4": "Jane Doe [2].mp4",
+            "legalobedienttadpole.mp4": "Jane Doe [3].mp4",
+            "Jane Doe beach darkvioletinfamoustiger.mp4": "Jane Doe beach.mp4",
+            "differentboldgyrfalcon - Jane Doe shower.mp4": "Jane Doe shower.mp4",
+        })
+
+    def test_a_lone_gfycat_word_id_takes_the_folder_name(self):
+        self.touch("Jane Doe/legalobedienttadpole.mp4")
+        self.assertEqual(self.plan(), {"legalobedienttadpole.mp4": "Jane Doe.mp4"})
 
     def test_a_kept_lone_number_is_stable_on_a_rerun(self):
         self.touch("Miami Tv Ppv Events [5].mp4")
