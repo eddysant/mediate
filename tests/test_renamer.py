@@ -277,6 +277,15 @@ class StripReleaseTagsTests(unittest.TestCase):
                      "Fish Scaled"):
             self.assertEqual(strip_release_tags(stem), stem)
 
+    def test_platform_names_are_dropped(self):
+        for stem, want in (("Jane Doe Patreon 2", "Jane Doe 2"),
+                           ("Jane_Doe_OnlyFans_beach", "Jane_Doe beach"),
+                           ("Jane Doe - Only Fans", "Jane Doe"),
+                           ("[Fansly] Jane Doe", "Jane Doe"),
+                           ("ManyVids Jane Doe", "Jane Doe")):
+            self.assertEqual(strip_release_tags(stem), want, stem)
+        self.assertEqual(strip_release_tags("Jane Doe onlyfans.com"), "Jane Doe onlyfans.com")
+
     def test_scene_labels_before_the_codec_go_with_it(self):
         # "DANISH" and "WEB" sit between the title and the H264 marker.
         self.assertEqual(

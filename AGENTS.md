@@ -428,6 +428,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   so `_assign` numbers it after the real series (a plain member would keep
   an unnumbered slot beside `[1]`, `[2]`), and a lone one is just the folder
   name. An animal missing from the list means the ID survives — add it.
+- **Platform names are dropped like quality labels** (`RELEASE_DROP_RE`):
+  `Patreon`, `OnlyFans`/`Only Fans`, `Fansly`, `ManyVids` say where a file
+  was posted, not what it is. Not when followed by `.tld`: the word drop
+  would leave a bare `.com` behind, and as an address the site rule already
+  owns it.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,
