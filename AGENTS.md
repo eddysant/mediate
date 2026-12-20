@@ -337,7 +337,8 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   case-only rename on case-insensitive APFS (`exists()` lies there).
 - **Meaningful punctuation is protected before word cleanup** (`clean_base`):
   a dot after a *single* letter is an initialism (`R.E.M.`, `e.e.`) and is
-  kept — a dot after a longer run stays a separator, so
+  kept — but only when another initial follows or the word ends there, since
+  in a dotted scene name `A.Girl.Thing` the `A.` is the word "a" — — a dot after a longer run stays a separator, so
   `Mr. Smith` still flattens. A stem starting `YYYY-MM-DD` additionally keeps
   digit-dot-digit (a clock), but is *not* exempted from the rest of the
   word cleanup around the timestamp. Both protections work by
@@ -436,10 +437,14 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   The label keeps the casing it was typed in (`part-4` → `part 4`).
   The check is on the word directly before the dash/paren number, so
   `Saga Vol 1 (2)` still reads the `(2)` as a counter.
-- **Hyphens between capitalised words are deliberately NOT protected**: once
+- **A hyphen is kept only in a name that already has spaces**: once
   numbering is stripped, `Anne-Marie` is structurally identical to
-  `Tilly-Marsh`, and dash-as-separator is the common case. Keeping them would
-  turn `Tilly-Marsh-001` into `Tilly-Marsh [1]`.
+  `Tilly-Marsh`, and in a space-less name dash-as-separator is the common
+  case — keeping them would turn `Tilly-Marsh-001` into `Tilly-Marsh [1]`.
+  But a name with spaces used spaces as its separators, so a hyphen glued
+  between two letters there was typed as one (`Co-Ed Confidential - s4e10`
+  is left alone). Same reasoning as the `+` rule; letter–digit dashes
+  (`Saga Vol-1`) still split.
 - **Renamer protected patterns run on the number-stripped base**: `IMG_1234
   (1).JPG` still gets `(1)→[1]` and `.jpg`, but the `IMG_1234` stem is
   verbatim. `PROTECTED_RE` must allow multi-group counters
@@ -466,7 +471,8 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   (`NUM_GLUED_RE`, `pam34` — letters lower or capitalised only, so
   `iPhone12`/`ABC123` stay, and protected camera names are skipped) and read
   a number before the counter as a set (`SET_LABEL_RE`: `x - 123 (1)`,
-  `x (10) 1` → `[123 01]`, `[10 1]`). The set rides in the site slot of the
+  `x (10) 1` → `[123 01]`, `[10 1]`; and `SET_PAIR_RE`, `x-994_98` →
+  `[994 98]`). The set rides in the site slot of the
   tag, which is why `TAG_RE` reads it back and re-runs are stable; a
   parenthesised year is never a set. `SITE_RE`
   domain labels deliberately exclude dashes — in filenames a dash is a

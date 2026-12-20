@@ -97,6 +97,8 @@ NUM_GLUED_RE = re.compile(r"^(?P<base>[A-Za-z][a-z]+)(?P<n>\d{1,4})$")
 SET_LABEL_RE = re.compile(
     r"^(?P<base>.*?[^\s\d])(?:[ ]+[-–][ ]+(?P<dash>\d{1,6})|[ ]*\((?P<paren>\d{1,6})\))$"
 )
+# A dash, then a set number and a counter joined by "_": "outside-994_98".
+SET_PAIR_RE = re.compile(r"^(?P<base>.*?[^\s\d_-])[ ]*[-–][ ]*(?P<set>\d{1,6})_(?P<n>\d{1,4})$")
 STILL_EXTS = PHOTO_EXTS | HEIC_EXTS | {".webp", ".avif", ".jxl"}
 COPY_OF_RE = re.compile(r"^copy of[ _]+(?P<base>.+)$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
@@ -425,6 +427,12 @@ def parse_stem(stem: str, still: bool = False) -> ParsedName:
             stem = m.group("base")
         elif BRACKET_TAIL_RE.search(stem):
             return ParsedName(stem, None, dup, None, opaque=True)
+        elif (still and (pair := SET_PAIR_RE.match(stem))
+              and int(pair.group("set")) not in YEAR_RANGE):
+            # "outside-994_98" is photo 98 of set 994: "[994 98]".
+            site = pair.group("set")
+            number = int(pair.group("n"))
+            stem = pair.group("base")
         else:
             patterns = (NUM_PAREN_RE, NUM_DASH_RE, NUM_DASH_CODE_RE)
             if still:
@@ -484,7 +492,11 @@ def parse_stem(stem: str, still: bool = False) -> ParsedName:
 # A dot directly after a *single* letter belongs to an initialism
 # ("R.E.M.", "e.e. cummings"). A dot after a longer run is a separator, so
 # "Mr. Smith" and "holiday.photo" still clean up.
-INITIAL_DOT_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z])\.")
+# Only when another initial follows, or the word ends there: in a dotted
+# scene name "A.Girl.Thing" the "A." is the word "a", not an initial.
+INITIAL_DOT_RE = re.compile(
+    r"(?<![A-Za-z0-9])([A-Za-z])\.(?=[A-Za-z](?:\.|(?![A-Za-z0-9]))|[\s_]|$)"
+)
 # Digits either side of a dot are a time or a version, never a separator.
 # Only consulted for date-stamped names, where "12.30.45" is a clock.
 DIGIT_DOT_RE = re.compile(r"(?<=\d)\.(?=\d)")
@@ -496,6 +508,7 @@ INITIALISM_RE = re.compile(r"^(?:[A-Za-z]\.)+[A-Za-z]?$")
 # would silently split a family emoji into three people.
 INVISIBLE_RE = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]")
 _KEEP_DOT = "\x00"
+_KEEP_HYPHEN = "\x01"
 # A "+" with something other than a space or another "+" on both sides.
 PLUS_RE = re.compile(r"(?<=[^\s+])\+(?=[^\s+])")
 # A single "+" glued between two letters.
@@ -538,6 +551,11 @@ def clean_base(base: str, still: bool = False) -> str:
     # A date-stamped export carries a clock in its dots, so "12.30.45" must
     # not become "12 30 45" — but the words around it still get tidied.
     is_dated = bool(DATE_START_RE.match(base))
+    # Once a name has spaces, a hyphen glued between two letters was typed as
+    # a hyphen ("Co-Ed Confidential"), like "+" in _plus_as_space. A name with
+    # no spaces uses dashes as separators ("Tilly-Marsh-001").
+    if re.search(r"\s", base):
+        base = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", _KEEP_HYPHEN, base)
     base = _plus_as_space(base)
     base = INITIAL_DOT_RE.sub(lambda m: m.group(1) + _KEEP_DOT, base)
     if is_dated:
@@ -550,7 +568,7 @@ def clean_base(base: str, still: bool = False) -> str:
     # "( o s  o)" -> "(o s o)": no padding just inside brackets.
     base = re.sub(r"([\(\[])\s+", r"\1", base)
     base = re.sub(r"\s+([\)\]])", r"\1", base)
-    base = base.replace(_KEEP_DOT, ".")
+    base = base.replace(_KEEP_DOT, ".").replace(_KEEP_HYPHEN, "-")
     words = base.split(" ")
     out = []
     # Casing is kept exactly as typed: the user's names are titles,
