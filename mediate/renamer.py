@@ -103,7 +103,9 @@ SET_LABEL_RE = re.compile(
 # An image host's size suffix after an ID: "tumblr_nk92gedlwl1rrq7ino1_1280".
 # Only after a long letters-and-digits token, so "Mascha_500" stays photo 500.
 SIZE_SUFFIX_RE = re.compile(
-    r"^(?P<base>.*?(?:^|[\s_.-])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,})"
+    r"^(?P<base>.*?(?:^|[\s_.-])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,}"
+    # tumblr's revision marker may sit between: "tumblr_<id>_r1_1280".
+    r"(?:_r\d{1,2})?)"
     r"_(?:75|100|250|400|480|500|540|640|720|1080|1280|1920|2048)$"
 )
 # A dash, then a set number and a counter joined by "_": "outside-994_98".
@@ -570,6 +572,8 @@ def strip_own_size(stem: str, path: Path) -> Optional[str]:
     """Drop a trailing number that is the file's own width or height
     ("tumblr_<id>_500" on a 500-pixel-wide image). The file is only read
     when the name ends in such a number."""
+    # "…_1280_Original": the size is only last once the suffix is off.
+    stem = ORIGINAL_TAIL_RE.sub("", stem) or stem
     m = TRAILING_SIZE_RE.match(stem)
     if not m:
         return None
