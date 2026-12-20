@@ -311,6 +311,35 @@ class PlanRenamesTests(unittest.TestCase):
             },
         )
 
+    def test_leading_video_id_and_bare_height_go_and_site_moves_to_tag(self):
+        self.touch("EPORNER.COM - BgIJOG366Cz Your dolls hardcore 41121 (1080).mp4")
+        self.assertEqual(
+            list(self.plan().values()), ["Your dolls hardcore 41121 [EPORNER.COM].mp4"]
+        )
+
+    def test_names_differing_only_by_a_leading_id_are_numbered_not_merged(self):
+        self.touch("BgIJOG366Cz Party night.mp4")
+        self.touch("7onH1yCeTak Party night.mp4")
+        self.assertEqual(
+            sorted(self.plan().values()),
+            ["Party night [1].mp4", "Party night.mp4"],
+        )
+
+    def test_scrambled_token_and_repeated_counter_go(self):
+        self.touch("web cam Bamboo_Swetie (5) q3NUmJOI-5.mp4")
+        self.assertEqual(list(self.plan().values()), ["Web cam Bamboo Swetie [5].mp4"])
+
+    def test_names_with_digits_are_not_scrambled_tokens(self):
+        for stem in ("Shot on iPhone12", "31 r51com day", "Show S01E02"):
+            self.assertEqual(parse_stem(stem).base, stem)
+        # A bracketed number that differs from the counter is kept.
+        p = parse_stem("Ppv Events (3)-10")
+        self.assertEqual((p.base, p.number), ("Ppv Events (3)", 10))
+
+    def test_a_bracketed_counter_that_is_not_a_height_still_counts(self):
+        self.assertEqual(parse_stem("photo (12)").number, 12)
+        self.assertIsNone(parse_stem("Clip (720)").number)
+
     def test_bracketed_video_id_is_stable_on_a_second_run(self):
         self.touch("Nhac thoa than cuc hay [u9kbMXCkgyg].mp4")
         self.assertEqual(self.plan(), {})

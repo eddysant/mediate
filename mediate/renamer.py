@@ -151,7 +151,14 @@ VOLUME_WORD_RE = re.compile(
 )
 
 
+# A bare standard video height in brackets, "(1080)", is a resolution, not
+# a duplicate counter.
+BARE_HEIGHT_RE = re.compile(r"^\s*(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*$")
+
+
 def _is_release_group(content: str) -> bool:
+    if BARE_HEIGHT_RE.match(content):
+        return True
     return bool(
         RELEASE_CUT_RE.search(content)
         or RELEASE_DROP_RE.search(content)
@@ -266,6 +273,44 @@ def split_trailing_id(stem: str) -> Optional[Tuple[str, str]]:
     return m.group("base"), m.group("id")
 
 
+LEADING_ID_RE = re.compile(r"^[\s_.-]*(?P<id>[A-Za-z0-9_-]{11})[\s_.-]+(?P<rest>.*\S)$")
+
+
+def _drop_leading_id(stem: str) -> str:
+    """Drop a video-site ID that opens a name ("BgIJOG366Cz Your dolls…").
+
+    Unlike a trailing ID it is removed, not bracketed: it is not where a
+    reader looks, and a name left the same as another's is numbered into a
+    series rather than overwriting it, so nothing can be lost.
+    """
+    m = LEADING_ID_RE.match(stem)
+    if m and _looks_like_id(m.group("id")) and any(c.isalpha() for c in m.group("rest")):
+        return m.group("rest")
+    return stem
+
+
+TRAILING_TOKEN_RE = re.compile(r"^(?P<base>.*\S)[\s_-]+(?P<tok>[A-Za-z0-9]{6,})$")
+
+
+def _is_scrambled(token: str) -> bool:
+    """Random-looking: a digit, and the letters switch case at least three
+    times ("q3NUmJOI"). "iPhone12" (two), "r51com" and "S01E02" (none) are
+    names, not noise."""
+    if not any(c.isdigit() for c in token):
+        return False
+    letters = [c for c in token if c.isalpha()]
+    return sum(1 for a, b in zip(letters, letters[1:]) if a.isupper() != b.isupper()) >= 3
+
+
+def _drop_trailing_token(stem: str) -> str:
+    """Drop a scrambled token left at the end of a readable name, once any
+    counter has been taken off ("Bamboo_Swetie q3NUmJOI-5" -> "Bamboo_Swetie")."""
+    m = TRAILING_TOKEN_RE.match(stem)
+    if m and _is_scrambled(m.group("tok")) and any(c.isalpha() for c in m.group("base")):
+        return m.group("base")
+    return stem
+
+
 def parse_stem(stem: str) -> ParsedName:
     dup = False
     # Finder produces "Copy of Copy of X" for a copy of a copy, so strip
@@ -324,6 +369,14 @@ def parse_stem(stem: str) -> ParsedName:
         if m:
             site = m.group("site")
             stem = stem[: m.start("site")] + stem[m.end("site"):]
+    stem = _drop_leading_id(stem)
+    stem = _drop_trailing_token(stem)
+    if number is not None:
+        # "Swetie (5) q3NUmJOI-5": once the token is gone the "(5)" only
+        # repeats the counter. A different number ("Events (3)-10") is kept.
+        m = re.match(r"^(?P<base>.*?)[ _]*\((?P<n>\d+)\)$", stem)
+        if m and int(m.group("n")) == number:
+            stem = m.group("base")
     return ParsedName(stem, number, dup, site)
 
 
