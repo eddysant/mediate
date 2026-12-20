@@ -449,7 +449,15 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   non-digit before the dash (`Tilly-Marsh-001` numbers, `2023-01-05` does
   not) — except after a letter-and-digit code (`NUM_DASH_CODE_RE`:
   `16_CF3-1` → `16 CF3 [1]`), where the word before the dash has a letter,
-  so a pure digit run (`2023-01`, `IMG_1234`, `Terminator 2`) never counts; a bare space-number (`Terminator 2`) is never numbering. `SITE_RE`
+  so a pure digit run (`2023-01`, `IMG_1234`, `Terminator 2`) never counts; a bare space-number (`Terminator 2`) is not numbering
+  except on a still image (`STILL_EXTS`, `parse_stem(still=True)`), where
+  photo sets are named `rosie 2`. Stills also split glued digits
+  (`NUM_GLUED_RE`, `pam34` — letters lower or capitalised only, so
+  `iPhone12`/`ABC123` stay, and protected camera names are skipped) and read
+  a number before the counter as a set (`SET_LABEL_RE`: `x - 123 (1)`,
+  `x (10) 1` → `[123 01]`, `[10 1]`). The set rides in the site slot of the
+  tag, which is why `TAG_RE` reads it back and re-runs are stable; a
+  parenthesised year is never a set. `SITE_RE`
   domain labels deliberately exclude dashes — in filenames a dash is a
   separator, not part of a hyphenated domain.
 - **Padding tracks the current series size** — width is the digit count of

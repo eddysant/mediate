@@ -196,9 +196,18 @@ A series of two or more compacts to start at 1 with gaps closed, and zero-pads
 once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
 with no gap to close, renumbering it would only lose the number. Series are per
-directory + base name + site + extension. A bare space-number (`Terminator 2`)
-is not numbering, and neither is a parenthesised year — `The Matrix (1999).mp4`
-keeps it.
+directory + base name + site + extension. A parenthesised year is not
+numbering — `The Matrix (1999).mp4` keeps it.
+
+Still images get three more rules, because photos come in numbered sets and
+films do not: a bare space-number counts (`rosie huntington whiteley 2.webp` →
+`rosie huntington whiteley [2].webp`, while `Terminator 2.mp4` is left alone),
+digits glued to a word count (`pam34.webp` → `pam [34].webp`; `iPhone12` and
+all-caps codes like `ABC123` are not split), and a set number before the
+counter joins the tag (`pamela anderson - 123 (1).webp` and
+`madonna (10) 1.webp` → `pamela anderson [123 01].webp`, `madonna [10 1].webp`).
+Years are never read as either number. A stray `~` at the end of a name is
+dropped.
 
 **Release tags** are stripped: encode groups in brackets
 (`(DVDRip 720x480p x265 HEVC)`, `(Dual Audio)`, `[1080p]`) along with an
