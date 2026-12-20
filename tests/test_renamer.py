@@ -14,6 +14,7 @@ from mediate.renamer import (
     plan_folder_renames,
     plan_renames,
     record_batch,
+    strip_release_tags,
     undo_last_batch,
 )
 
@@ -144,6 +145,53 @@ class CleanBaseTests(unittest.TestCase):
         )
 
 
+class StripReleaseTagsTests(unittest.TestCase):
+    def test_bracketed_encode_groups_and_glued_encoder_go(self):
+        self.assertEqual(
+            strip_release_tags(
+                "Some Show (BDRip 1440x1076p x265 HEVC FLACx2 2.0x2)(Dual Audio)sxales"
+            ),
+            "Some Show",
+        )
+
+    def test_scene_name_is_cut_at_the_first_source_or_codec(self):
+        self.assertEqual(
+            strip_release_tags("Movie.Name.2019.1080p.BluRay.x264-YTS.LT"),
+            "Movie.Name.2019",
+        )
+        self.assertEqual(
+            strip_release_tags("Show.S01E02.720p.HDTV.x264-GRP"), "Show.S01E02"
+        )
+
+    def test_resolutions_and_subtitle_labels_are_dropped(self):
+        self.assertEqual(strip_release_tags("Clip Title 720p Eng Sub"), "Clip Title")
+        self.assertEqual(strip_release_tags("My 4K Trip"), "My Trip")
+        self.assertEqual(strip_release_tags("Show [1080p] - GRP"), "Show")
+
+    def test_xxx_scene_tag_is_cut(self):
+        self.assertEqual(strip_release_tags("Scene Title - xXx.KTR.ss"), "Scene Title")
+        # Leading, it is dropped rather than cut at, so the title survives.
+        self.assertEqual(
+            strip_release_tags("xXx Return of Xander Cage"), "Return of Xander Cage"
+        )
+
+    def test_a_name_that_is_only_a_tag_is_kept(self):
+        self.assertEqual(strip_release_tags("XXX"), "XXX")
+
+    def test_ordinary_names_are_untouched_byte_for_byte(self):
+        # The tidy-up after a removal collapses dots; it must not run when
+        # nothing was removed, or initialisms and clocks would lose theirs.
+        for stem in (
+            "e.e. cummings", "R.E.M. Live", "The Matrix (1999)", "4kvideo",
+            "Hevcraft", "2023-01-05 12.30.45", "Nova Quinn [Example.com 4]",
+            "IMG_1234", "Book Club",
+        ):
+            self.assertEqual(strip_release_tags(stem), stem)
+
+    def test_a_year_outside_the_release_group_survives(self):
+        self.assertEqual(strip_release_tags("Movie (1999) [1080p]"), "Movie (1999)")
+
+
 class PlanRenamesTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -164,6 +212,56 @@ class PlanRenamesTests(unittest.TestCase):
     def test_basic_example(self):
         self.touch("misty vale (1).jpg")
         self.assertEqual(self.plan(), {"misty vale (1).jpg": "Misty Vale [1].jpg"})
+
+    def test_release_tagged_episodes_become_a_numbered_series(self):
+        tags = "(DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales"
+        self.touch(f"La Blue Girl/La Blue Girl - 01 {tags}.mp4")
+        self.touch(f"La Blue Girl/La Blue Girl - 02 {tags}.mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                f"La Blue Girl - 01 {tags}.mp4": "La Blue Girl [1].mp4",
+                f"La Blue Girl - 02 {tags}.mp4": "La Blue Girl [2].mp4",
+            },
+        )
+
+    def test_lone_release_tagged_episode_keeps_its_number(self):
+        self.touch("La Blue Girl - 01 (DVDRip 720x480p x265 HEVC)(Dual Audio)sxales.mp4")
+        self.assertEqual(list(self.plan().values()), ["La Blue Girl [1].mp4"])
+
+    def test_scene_and_resolution_names_are_cleaned(self):
+        self.touch("Movie.Name.2019.1080p.BluRay.x264-YTS.LT.mp4")
+        self.touch("Scene Title - xXx.KTR.ss.mp4")
+        self.touch("Clip Title 720p Eng Sub.mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                "Movie.Name.2019.1080p.BluRay.x264-YTS.LT.mp4": "Movie Name 2019.mp4",
+                "Scene Title - xXx.KTR.ss.mp4": "Scene Title.mp4",
+                "Clip Title 720p Eng Sub.mp4": "Clip Title.mp4",
+            },
+        )
+
+    def test_volume_and_book_numbers_stay_in_the_name(self):
+        self.touch("Saga Vol-1.mp4")
+        self.touch("Saga Volume (2).mp4")
+        self.touch("Saga Book - 3.mp4")
+        self.touch("Saga Vol.5.mp4")
+        self.touch("Saga Vol 4.mp4")
+        self.assertEqual(
+            self.plan(),
+            {
+                "Saga Vol-1.mp4": "Saga Vol 1.mp4",
+                "Saga Volume (2).mp4": "Saga Volume 2.mp4",
+                "Saga Book - 3.mp4": "Saga Book 3.mp4",
+                "Saga Vol.5.mp4": "Saga Vol 5.mp4",
+            },
+        )
+
+    def test_a_counter_after_a_volume_is_still_a_counter(self):
+        p = parse_stem("Saga Vol 1 (2)")
+        self.assertEqual((p.base, p.number), ("Saga Vol 1", 2))
+        self.assertEqual(parse_stem("Facebook - 2").number, 2)
 
     def test_gap_closing_and_padding(self):
         for n in [1, 2, 4, 5, 6, 7, 8, 9, 10, 11]:
@@ -463,6 +561,14 @@ class FolderRenameTests(unittest.TestCase):
         self.assertEqual(
             [(p.src.name, p.dst.name) for p in plans],
             [("beach_day", "Beach Day"), ("summer_trip", "Summer Trip")],
+        )
+
+    def test_release_tags_are_stripped_from_folder_names(self):
+        (self.root / "Movie.Name.2019.1080p.BluRay.x264-YTS").mkdir()
+        plans = plan_folder_renames(self.root)
+        self.assertEqual(
+            [(p.src.name, p.dst.name) for p in plans],
+            [("Movie.Name.2019.1080p.BluRay.x264-YTS", "Movie Name 2019")],
         )
 
 

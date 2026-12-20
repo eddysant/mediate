@@ -196,6 +196,19 @@ directory + base name + site + extension. A bare space-number (`Terminator 2`)
 is not numbering, and neither is a parenthesised year — `The Matrix (1999).mp4`
 keeps it.
 
+**Release tags** are stripped: encode groups in brackets
+(`(DVDRip 720x480p x265 HEVC)`, `(Dual Audio)`, `[1080p]`) along with an
+encoder name glued on after them, everything from the first source or codec
+marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
+`Movie Name 2019`), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
+resolutions and labels like `720p`, `4K`, `Eng Sub` wherever they stand. An
+episode number left behind becomes the tag:
+`La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
+→ `La Blue Girl [1].mp4`.
+
+**Volumes** keep their number in the name: `Saga Vol-1` → `Saga Vol 1`,
+`Saga Volume (2)` → `Saga Volume 2`, likewise `Book`.
+
 **Websites** move into the tag: `Nova-Quinn-Example.com-4` →
 `Nova Quinn [Example.com 4]`. A site forms its own series, so
 `…Example.com-4` and `…Example.com-7` together become `[Example.com 1]` and
