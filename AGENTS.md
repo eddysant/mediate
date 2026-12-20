@@ -402,6 +402,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   `<id>_p0_Original.webp` became an `Original [N]` series with every
   artwork ID gone. It is now protected verbatim like `IMG_1234`, and never
   dropped as a leading ID.
+- **Image-host size labels** (`SIZE_LABEL_RE`, beside `_Original` at the
+  top of `strip_release_tags`): `262303.xx_large` came out `262303 Xx
+  Large`. The `x`/`xx` forms never mean anything else and go after any
+  separator; bare `large`/`medium`/`small`/`thumb` are ordinary words, so
+  they go only directly after a digit, where a title word would not sit.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

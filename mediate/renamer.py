@@ -237,6 +237,14 @@ def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
     )
 
 
+# "x_large"/"xx-small" only ever name a size, so they go after any
+# separator; a bare "large"/"medium"/"small"/"thumb" only straight after a
+# number ("262303.large"), since "Living.Large" is a title.
+SIZE_LABEL_RE = re.compile(
+    r"(?:[\s._-]+(?:xx?|extra)[_-]?(?:large|small)"
+    r"|(?<=\d)[._](?:large|medium|small|thumb(?:nail)?))$",
+    re.IGNORECASE,
+)
 ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
 
 
@@ -254,6 +262,8 @@ def strip_release_tags(stem: str) -> str:
     # before anything else, and without the tidy-up below, so a name that
     # has nothing else to strip keeps every dot it had.
     stem = ORIGINAL_TAIL_RE.sub("", stem) or stem
+    # An image host's size label ("262303.xx_large") is not part of a name.
+    stem = SIZE_LABEL_RE.sub("", stem) or stem
     original = stem
     out = []
     pos = 0

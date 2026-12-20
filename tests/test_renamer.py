@@ -266,6 +266,14 @@ class StripReleaseTagsTests(unittest.TestCase):
         for stem in ("The Original", "Original_Sin", "my_originals"):
             self.assertEqual(strip_release_tags(stem), stem)
 
+    def test_an_image_host_size_label_is_dropped(self):
+        for stem, want in (("262303.xx_large", "262303"), ("262303.large", "262303"),
+                           ("Beach x-large", "Beach"), ("262303_thumb", "262303"),
+                           ("262303.xx_large_Original", "262303")):
+            self.assertEqual(strip_release_tags(stem), want, stem)
+        for stem in ("Living.Large", "Small", "Think Big Not Small", "Medium"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
     def test_scene_labels_before_the_codec_go_with_it(self):
         # "DANISH" and "WEB" sit between the title and the H264 marker.
         self.assertEqual(
