@@ -146,6 +146,17 @@ RELEASE_CUT_RE = re.compile(
     + _W_END,
     re.IGNORECASE,
 )
+# Scene labels that sit between the title and the codec marker
+# ("Show.S03E06.DANISH.720p.WEB.H264-GROUP"): a language, the bare source
+# "WEB", or a release flag. Stripped only from the end of what a cut left, so
+# "Charlotte's Web" or "The Danish Girl" — which have no cut — keep them.
+RELEASE_TAIL_RE = re.compile(
+    r"[\s._-]+(?:web|repack|proper|internal|limited|uncut|subbed|dubbed|multi"
+    r"|danish|swedish|norwegian|finnish|nordic|german|french|truefrench|italian"
+    r"|spanish|dutch|flemish|polish|russian|portuguese|japanese|korean|chinese"
+    r"|hindi|turkish)$",
+    re.IGNORECASE,
+)
 # Removed wherever they stand, without cutting what follows: a resolution can
 # sit in the middle of a name that carries on afterwards.
 RELEASE_DROP_RE = re.compile(
@@ -229,6 +240,7 @@ def strip_release_tags(stem: str) -> str:
     stem = "".join(out) + rest
 
     pos = 0
+    cut = False
     while True:
         m = RELEASE_CUT_RE.search(stem, pos)
         if not m:
@@ -238,9 +250,16 @@ def strip_release_tags(stem: str) -> str:
             continue
         if stem[: m.start()].strip(" ._-"):
             stem = stem[: m.start()]
+            cut = True
             break
         stem = stem[m.end():]
     stem = RELEASE_DROP_RE.sub(" ", stem)
+    if cut:
+        while True:
+            trimmed = RELEASE_TAIL_RE.sub("", stem.rstrip(" ._-"))
+            if trimmed == stem.rstrip(" ._-") or not trimmed.strip(" ._-"):
+                break
+            stem = trimmed
     if stem == original:
         return original  # nothing release-like: leave every dot where it was
     # Only now tidy what the removals left behind ("Title .2019", "( )").

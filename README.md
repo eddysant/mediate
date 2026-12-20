@@ -219,7 +219,9 @@ dropped.
 (`(DVDRip 720x480p x265 HEVC)`, `(Dual Audio)`, `[1080p]`) along with an
 encoder name glued on after them, everything from the first source or codec
 marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
-`Movie Name 2019`), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
+`Movie Name 2019`), together with the language, `WEB` and `REPACK`/`PROPER`
+labels just before that marker (`Date.Mig.Noegen.S03E06.DANISH.720p.WEB.H264-BALLIN`
+→ `Date Mig Noegen S03E06`; with no marker, `Charlotte's Web` keeps its web), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
 resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`) and labels
 like `720p`, `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
 episode number left behind becomes the tag:
