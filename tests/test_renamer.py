@@ -5,11 +5,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import struct
+
 from mediate.renamer import (
     Rename,
     apply_renames,
     clean_base,
     looks_random,
+    media_dimensions,
     parse_stem,
     plan_folder_renames,
     plan_renames,
@@ -887,6 +890,18 @@ class PlanRenamesTests(unittest.TestCase):
         # No ID before it: a counter, not a size.
         self.assertEqual(plan["Mascha_500.webp"], "Mascha [500].webp")
 
+    def test_a_trailing_number_equal_to_the_image_size_is_dropped(self):
+        # 853 wide (not a size on the common list): the "_853" is the
+        # size the host served, not a counter.
+        webp = webp_vp8x(853, 1280)
+        self.touch("tumblr_nkr67uc5Wb1sztmibo3_853.webp").write_bytes(webp)
+        self.touch("Mascha_035.webp").write_bytes(webp)
+        plan = self.plan()
+        self.assertEqual(plan["tumblr_nkr67uc5Wb1sztmibo3_853.webp"],
+                         "tumblr nkr67uc5Wb1sztmibo3.webp")
+        # 35 is neither dimension: still a counter.
+        self.assertEqual(plan["Mascha_035.webp"], "Mascha [35].webp")
+
     def test_initialisms_keep_their_dots(self):
         self.touch("R.E.M._concert.jpg")
         self.touch("e.e._cummings.jpg")
@@ -1167,3 +1182,40 @@ class ApplyRenamesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def webp_vp8x(width: int, height: int) -> bytes:
+    body = b"VP8X" + struct.pack("<I", 10) + b"\x00\x00\x00\x00"
+    body += (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+
+
+class MediaDimensionsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, name: str, data: bytes) -> Path:
+        path = self.root / name
+        path.write_bytes(data)
+        return path
+
+    def test_headers_are_read_without_decoding(self):
+        png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 640, 480)
+        gif = b"GIF89a" + struct.pack("<HH", 320, 200)
+        vp8l = b"RIFF\x00\x00\x00\x00WEBPVP8L\x00\x00\x00\x00\x2f" + struct.pack(
+            "<I", (1279) | (719 << 14))
+        vp8 = (b"RIFF\x00\x00\x00\x00WEBPVP8 \x00\x00\x00\x00" + b"\x00\x00\x00"
+               + b"\x9d\x01\x2a" + struct.pack("<HH", 400, 300))
+        jpeg = (b"\xff\xd8" + b"\xff\xe0" + struct.pack(">H", 4) + b"\x00\x00"
+                + b"\xff\xc0" + struct.pack(">H", 11) + b"\x08" + struct.pack(">HH", 1080, 1920))
+        self.assertEqual(media_dimensions(self.write("a.png", png)), (640, 480))
+        self.assertEqual(media_dimensions(self.write("a.gif", gif)), (320, 200))
+        self.assertEqual(media_dimensions(self.write("a.webp", webp_vp8x(500, 750))), (500, 750))
+        self.assertEqual(media_dimensions(self.write("b.webp", vp8l)), (1280, 720))
+        self.assertEqual(media_dimensions(self.write("c.webp", vp8)), (400, 300))
+        self.assertEqual(media_dimensions(self.write("a.jpg", jpeg)), (1920, 1080))
+        self.assertIsNone(media_dimensions(self.write("x.jpg", b"not an image")))

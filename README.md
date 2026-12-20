@@ -219,7 +219,11 @@ counter joins the tag (`pamela anderson - 123 (1).webp` and
 `madonna (10) 1.webp` → `pamela anderson [123 01].webp`, `madonna [10 1].webp`;
 `outside-994_98.webp` → `Outside [994 98].webp`). An image host's size suffix after
 an ID is dropped (`tumblr_nk92gedlwl1rrq7ino1_1280.webp` →
-`tumblr nk92gedlwl1rrq7ino1.webp`), while `Mascha_500` stays photo 500.
+`tumblr nk92gedlwl1rrq7ino1.webp`), while `Mascha_500` stays photo 500. More
+generally, a trailing number that equals the file's own width or height is
+the size it was saved at, and goes, for photos and videos alike: the
+header (or ffprobe, for video) is read only when a name ends in such a
+number.
 Years are never read as either number. A stray `~` at the end of a name is
 dropped.
 
