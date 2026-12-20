@@ -226,7 +226,9 @@ episode number left behind becomes the tag:
 **Video-site IDs** trailing a readable name go into brackets:
 `nhac thoa than cuc hay-u9kbMXCkgyg.mp4` → `nhac thoa than cuc hay [u9kbMXCkgyg].mp4`.
 They are kept rather than dropped, because two downloads of one title often
-differ only by their ID. An ID that *opens* a name is dropped
+differ only by their ID. A token written twice is kept once
+(`Bluesky video #3ltc5rczrk22x 3ltc5rczrk22x` → `Bluesky video [3ltc5rczrk22x]`).
+An ID that *opens* a name is dropped
 (`EPORNER.COM - BgIJOG366Cz Your dolls (1080)` → `Your dolls [EPORNER.COM]`);
 a name that then matches another's is numbered, never overwritten. A bare
 video height in brackets, `(1080)`, is treated as a resolution, not a counter.
