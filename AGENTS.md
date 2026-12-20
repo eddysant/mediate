@@ -453,6 +453,21 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   date. The year must follow a word, and a zero-padded `-01`…`-09` after it
   is a month (`Party 2023-01`), so dates survive; videos are unchanged,
   like the space form (`playboy 2009 10`) it mirrors.
+- **A sweep of common download junk** (0.25.5, from a probe of 27 typical
+  names): Windows' copies — `X - Copy (2)` (the `(2)` is taken as the
+  counter first, so `COPY_WORD_TAIL_RE` then strips the leftover word and
+  marks a dup), `Copy (2) of X` (`COPY_OF_RE`), and `X (1) (1)`, which the
+  still set rule had read as set 1 photo 1: a paren set before a paren
+  counter is a copy of a copy, while `x - 123 (1)` and `x (10) 1` stay
+  sets. Twitter's `.jpg_large`/`.jpg_orig` (`TWITTER_EXT_RE`) were skipped
+  by both phases as unknown extensions; the renamer restores the real one,
+  and since renaming runs after conversion, the next run converts it.
+  Instagram's `<id>_<id>_<id>_n` goes the gfycat way (folder name, dup).
+  `%XX` escapes decode only in a name with no spaces, like `+`, and only
+  if the bytes are UTF-8. `-min` needs a letter before it (`5-min` is
+  minutes) and `-f137` is lower-case three digits (`Ferrari-F430`). Left
+  alone on purpose: `-edited`/`(edited)` (they say which copy is the edit),
+  Telegram's `photo_<date>_<time>`, emoji.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

@@ -44,6 +44,7 @@ import re
 import shutil
 import subprocess
 import unicodedata
+import urllib.parse
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -117,7 +118,11 @@ SIZE_SUFFIX_RE = re.compile(
 # A dash, then a set number and a counter joined by "_": "outside-994_98".
 SET_PAIR_RE = re.compile(r"^(?P<base>.*?[^\s\d_-])[ ]*[-–][ ]*(?P<set>\d{1,6})_(?P<n>\d{1,4})$")
 STILL_EXTS = PHOTO_EXTS | HEIC_EXTS | {".webp", ".avif", ".jxl"}
-COPY_OF_RE = re.compile(r"^copy of[ _]+(?P<base>.+)$", re.IGNORECASE)
+# Finder's "Copy of X" and Windows' "Copy (2) of X".
+COPY_OF_RE = re.compile(r"^copy(?:[ _]*\(\d+\))?[ _]+of[ _]+(?P<base>.+)$", re.IGNORECASE)
+# Windows' "X - Copy (2)": the (2) is read as the counter first, which leaves
+# this word behind.
+COPY_WORD_TAIL_RE = re.compile(r"^(?P<base>.*?\S)[ _]*-?[ _]*copy$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
 COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.IGNORECASE)
 # Endings that mark a website in a filename. Deliberately a list, not "any
@@ -183,7 +188,8 @@ RELEASE_TAIL_RE = re.compile(
 # sit in the middle of a name that carries on afterwards.
 RELEASE_DROP_RE = re.compile(
     _W_START
-    + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
+    + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi](?:24|25|30|48|50|60|120)?"
+    r"|[48]k(?:24|25|30|48|50|60|120)?|uhd|watermark(?:ed)?|spoilers?"
     # A dashed frame size ("1920-1080") only from standard sizes, because a
     # dashed pair of numbers is usually a year range ("1999-2005").
     r"|(?:7680|4096|3840|2560|1920|1440|1280|1024|960|854|720|640)-"
@@ -255,7 +261,13 @@ SIZE_LABEL_RE = re.compile(
     r"(?:[\s._-]+(?:xx?|extra)[_-]?(?:large|small)"
     r"|(?<=\d)[._](?:large|medium|small|thumb(?:nail)?)"
     # WordPress's mark on an upload it shrank: "Marisa-Papen-36-scaled".
-    r"|[._-]scaled)$",
+    r"|[._-]scaled"
+    # Compressors and retina exports: "beach-min" (TinyPNG), "-optimized",
+    # "_compressed", "@2x". "-min" only after a letter: "5-min" is minutes.
+    r"|(?<=[^\W\d_])-min|[._-](?:optimi[sz]ed|compressed)|@[23]x"
+    # youtube-dl's format code: "clip-f137". Lower-case, three digits, so a
+    # car ("Ferrari-F430") keeps its name.
+    r"|(?-i:[.-]f\d{3}))$",
     re.IGNORECASE,
 )
 ORIGINAL_TAIL_RE = re.compile(r"_original(?=[ _]*(?:\(\d+\))?$)", re.IGNORECASE)
@@ -273,9 +285,34 @@ HASH_TAIL_RE = re.compile(
 # "Mr.Smith" and "holiday.photo" keep their ending.
 INNER_EXT_RE = re.compile(
     r"(?<=\S)\.(?:" + "|".join(sorted((e[1:] for e in RENAME_EXTS), key=len, reverse=True))
-    + r")$",
+    + r")(?:[_-](?:large|orig|small|medium|thumb))?$",
     re.IGNORECASE,
 )
+
+
+# Twitter saves "photo.jpg_large" / ".jpg_orig": the real extension with
+# the size glued on, which nothing recognises as media until it is fixed.
+TWITTER_EXT_RE = re.compile(
+    r"^\.(?P<ext>jpe?g|png|gif|webp)[_-](?:large|orig|small|medium|thumb)$", re.IGNORECASE
+)
+# An Instagram/Facebook download: three numeric IDs and "_n"/"_o".
+INSTAGRAM_RE = re.compile(r"^\d{5,}_\d{5,}_\d{5,}_[nob]$", re.IGNORECASE)
+URL_ESCAPE_RE = re.compile(r"%[0-9A-Fa-f]{2}")
+
+
+def _url_decode(stem: str) -> str:
+    """"Jane%20beach%20day" -> "Jane beach day": only a name with no spaces
+    and an escape that decodes to a space or punctuation, like the "+" rule;
+    a "/" from the decode becomes a space."""
+    if re.search(r"\s", stem) or not URL_ESCAPE_RE.search(stem):
+        return stem
+    try:
+        decoded = bytes(urllib.parse.unquote_to_bytes(stem)).decode("utf-8")
+    except UnicodeDecodeError:
+        return stem
+    if "\x00" in decoded:
+        return stem
+    return decoded.replace("/", " ")
 
 
 def _strip_host_suffixes(stem: str) -> str:
@@ -304,7 +341,7 @@ def strip_release_tags(stem: str) -> str:
     # Google Photos keeps the unedited copy as "<name>_Original". Removed
     # before anything else, and without the tidy-up below, so a name that
     # has nothing else to strip keeps every dot it had.
-    stem = _strip_host_suffixes(stem)
+    stem = _strip_host_suffixes(_url_decode(stem))
     original = stem
     out = []
     pos = 0
@@ -699,11 +736,21 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
                         break
                     number = candidate
                     stem = m.group("base")
+                    word = COPY_WORD_TAIL_RE.match(stem)
+                    if word:
+                        # "X - Copy (2)": a copy, numbered with X's series.
+                        dup = True
+                        stem = word.group("base")
                     if still and pattern in (NUM_PAREN_RE, NUM_SPACE_RE):
                         # "x - 123 (1)", "x (10) 1": the first number names
                         # the set, the last is the counter, so it becomes
                         # "[123 01]" the way a site would. A year stays.
                         label = SET_LABEL_RE.match(stem)
+                        if label and pattern is NUM_PAREN_RE and label.group("paren"):
+                            # "x (1) (1)": Windows' copy of a copy, not set 1.
+                            dup = True
+                            stem = label.group("base")
+                            label = None
                         if label:
                             setno = label.group("dash") or label.group("paren")
                             if not (label.group("paren") and int(setno) in YEAR_RANGE):
@@ -1124,6 +1171,9 @@ def plan_renames(
         if ext in SIDECAR_EXTS:
             sidecars.append(path)
             continue
+        twitter = TWITTER_EXT_RE.match(path.suffix)
+        if twitter:
+            ext = "." + twitter.group("ext").lower()
         if ext not in RENAME_EXTS:
             continue
         stem = path.name[: -len(path.suffix)] if path.suffix else path.name
@@ -1140,7 +1190,7 @@ def plan_renames(
             token = core.replace("-", "").lower() if GUID_RE.match(core) else core
             randoms.append((path, folder, token, ext))
             continue
-        if is_word_id(core):
+        if is_word_id(core) or INSTAGRAM_RE.match(core):
             # The whole name is a gfycat-style ID: like a leading ID, it is
             # dropped, and the file takes its folder's name, numbered into
             # that series with any others.
