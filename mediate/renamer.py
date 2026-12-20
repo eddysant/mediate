@@ -127,7 +127,7 @@ RELEASE_CUT_RE = re.compile(
 # sit in the middle of a name that carries on afterwards.
 RELEASE_DROP_RE = re.compile(
     _W_START
-    + r"(?:\d{3,4}x\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
+    + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi]|[48]k|uhd|watermark(?:ed)?"
     r"|dual[ ._-]?audio|(?:eng(?:lish)?|multi)[ ._-]?sub(?:s|bed|titled)?)"
     + _W_END,
     re.IGNORECASE,
@@ -144,9 +144,11 @@ BRACKET_GROUP_RE = re.compile(r"[\(\[][^\(\)\[\]]*[\)\]]")
 # What may follow a removed release group as the encoder's own name:
 # glued straight on ("(Dual Audio)sxales") or after a dash ("(720p) - GRP").
 RELEASE_GROUP_TAIL_RE = re.compile(r"^(?:[A-Za-z0-9]+|\s*-\s*[A-Za-z0-9.]+)$")
-# "Vol 1", "Volume 1", "Book 1": the number is part of the title, not a
-# position in a series of duplicates.
-VOLUME_WORD_RE = re.compile(r"(?:^|[\s_.-])(?:vol|volume|book)[\s_.]*$", re.IGNORECASE)
+# "Vol 1", "Volume 1", "Book 1", "Part 1": the number is part of the title,
+# not a position in a series of duplicates.
+VOLUME_WORD_RE = re.compile(
+    r"(?:^|[\s_.-])(?P<word>vol|volume|book|part)[\s_.]*$", re.IGNORECASE
+)
 
 
 def _is_release_group(content: str) -> bool:
@@ -296,9 +298,15 @@ def parse_stem(stem: str) -> ParsedName:
                     candidate = int(m.group("n"))
                     if pattern is NUM_PAREN_RE and candidate in YEAR_RANGE:
                         break  # a year: leave it in the name
-                    if VOLUME_WORD_RE.search(m.group("base")):
-                        # "Saga Vol-1" is volume one, not duplicate one.
-                        stem = f"{m.group('base').rstrip(' _.')} {m.group('n')}"
+                    vol = VOLUME_WORD_RE.search(m.group("base"))
+                    if vol:
+                        # "Saga Vol-1" is volume one, not duplicate one. The
+                        # label is capitalised as a label ("part-4" -> "Part
+                        # 4"), whatever casing the rest of the name keeps.
+                        head = m.group("base")[: vol.start("word")]
+                        word = vol.group("word")
+                        word = word[:1].upper() + word[1:] if word.islower() else word
+                        stem = f"{head}{word} {m.group('n')}"
                         break
                     number = candidate
                     stem = m.group("base")

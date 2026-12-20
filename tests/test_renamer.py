@@ -186,6 +186,13 @@ class StripReleaseTagsTests(unittest.TestCase):
             strip_release_tags("Show.S01E02.720p.HDTV.x264-GRP"), "Show.S01E02"
         )
 
+    def test_dimensions_go_in_every_spelling(self):
+        for stem in (
+            "Clip-1920x1080", "Clip 1920 x 1080", "Clip 1920×1080",
+            "Clip (1920 × 1080)", "Clip_960x540",
+        ):
+            self.assertEqual(strip_release_tags(stem), "Clip", stem)
+
     def test_resolutions_and_subtitle_labels_are_dropped(self):
         self.assertEqual(strip_release_tags("Clip Title 720p Eng Sub"), "Clip Title")
         self.assertEqual(strip_release_tags("My 4K Trip"), "My Trip")
@@ -320,6 +327,17 @@ class PlanRenamesTests(unittest.TestCase):
                 "Clip (2880p).mp4": "Clip.mp4",
             },
         )
+
+    def test_part_number_stays_in_the_name_and_dimensions_go(self):
+        self.touch("fantasy-8-part-4-960x540.mp4")
+        self.assertEqual(
+            self.plan(), {"fantasy-8-part-4-960x540.mp4": "Fantasy 8 Part 4.mp4"}
+        )
+
+    def test_volume_labels_are_capitalised(self):
+        p = parse_stem("saga vol-1")
+        self.assertEqual((p.base, p.number), ("saga Vol 1", None))
+        self.assertEqual(parse_stem("Party - 2").number, 2)  # "Party" is not "Part"
 
     def test_dash_counter_after_a_letter_digit_code(self):
         self.touch("16_CF3-1.mp4")

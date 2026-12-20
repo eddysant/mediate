@@ -396,8 +396,10 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   numbered, since numbering would throw away the part that tells them apart.
   The random check runs on the name *after* `strip_release_tags`, which
   drops `watermark(ed)`, or `<hash>_watermarked` would not read as random.
-- **"Vol"/"Volume"/"Book" before a number makes it part of the title**
+- **"Vol"/"Volume"/"Book"/"Part" before a number makes it part of the title**
   (`VOLUME_WORD_RE`): `Saga Vol-1` was `Saga Vol [1]`, a duplicate counter.
+  The label is capitalised when the rule fires (`part-4` → `Part 4`), even
+  under sentence case, because it reads as a label, not a word.
   The check is on the word directly before the dash/paren number, so
   `Saga Vol 1 (2)` still reads the `(2)` as a counter.
 - **Hyphens between capitalised words are deliberately NOT protected**: once
