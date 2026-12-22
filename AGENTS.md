@@ -16,7 +16,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | Module | Role |
 |---|---|
 | `cli.py` | argparse, dual logging (console + `conversion.log`), `recover_pending_transactions`/`run_rename_shortcuts`/`build_options`/`plan_jobs`/`summarize_run` around a ThreadPoolExecutor, exit codes |
-| `scanner.py` | `os.walk` traversal → `MediaJob(path, kind)`; kind ∈ photo/heic/gif/webp/video/mp4; Live Photo pairing helper |
+| `scanner.py` | `os.walk` traversal → `MediaJob(path, kind)`; kind ∈ photo/heic/gif/webp/video/mp4; Live Photo pairing helper; `find_partial_downloads` for the closing list |
 | `probe.py` | codec/remux classification, durations, and decode-health checks, all through `probecache` |
 | `probecache.py` | the cache itself: identity-keyed (+ sampled fingerprint) JSON memo under the user cache dir, plus the one `ffprobe -of json` call |
 | `inventory.py` | the normalized inventory of all streams, stream groups, chapters, track identity, rotation, colour, artwork — and the pure queries over it that the safety policy is built from |
@@ -468,6 +468,44 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   minutes) and `-f137` is lower-case three digits (`Ferrari-F430`). Left
   alone on purpose: `-edited`/`(edited)` (they say which copy is the edit),
   Telegram's `photo_<date>_<time>`, emoji.
+- **An eleven-character ID is judged by its pieces** (`_looks_like_id`):
+  `Beach_1080p`, `doe-150x150`, `Beach_01_HQ` and `01-May-2023` are eleven
+  characters with enough letter/digit flips, so they were bracketed as
+  YouTube IDs. A token with `_` or `-` in it is refused when every piece is
+  an ordinary word, number or word+number, or any piece is a release label.
+  Measured on 200,000 random IDs, that rejects 0.1% of real ones.
+- **Companion files follow the rename but are never disposed of**
+  (`COMPANION_EXTS`, `_companion_names`): subtitles and yt-dlp/gallery-dl
+  metadata were left under the old name, so players lost them. Kept apart
+  from `SIDECAR_EXTS` because those go to the Trash with a converted
+  original, and a subtitle must not. The match is the *longest* media stem or
+  full file name, and what follows it must be a language or subtitle flag
+  (`COMPANION_TAIL_RE`): `Show.S01E02.srt` is not `Show.mp4`'s. The video
+  wins over a thumbnail with the same stem. For this, every rename goes through
+  `emit()`, so random-token and trailing-ID names are covered as well.
+- **Post captions are cleaned for files only** (`strip_download_junk`, apart
+  from `strip_release_tags`): folder names go through the latter, and
+  `reddit_pics` was named by a person. A post number followed by a counter
+  (`<id> - 01`) stays, because dropping it would interleave the pictures of
+  several posts in one series. 17 digits is a timestamp, so only 18-19 count.
+  `Topaz` is dropped only next to `upscaled`/`enhanced`: it is a surname too.
+- **A missing or mangled extension is read from the contents**
+  (`_recover_ext`): only when there is no suffix at all or a media extension
+  followed by `!?&@:`, so an ordinary run opens no extra files, and an expired
+  link saved as `page.jpg?w=1` stays put because it is HTML. A 40-hex name with no
+  extension is skipped: that is how an iPhone backup stores its files. A
+  *recognised* but wrong extension (WebP bytes in a `.jpg`) is not checked.
+  `.jfif`/`.jpe` are in `JPEG_EXTS` (`scanner.py`), which every JPEG-only
+  branch now shares.
+- **Scene dates are spelled out only beside scene evidence**
+  (`SCENE_DATE_RE`): a cut or a resolution. Scene names are year-first;
+  `Jane.01.05.23` on its own may be day-first, and guessing would write a
+  wrong date into the name.
+- **What one run writes, the next must not strip** (`RerunTests`): a second
+  run read `[Brazzers.xxx]` as a release group and `tumblr <id>` as a name
+  with a junk token, and dropped both. `_is_release_group` now honours
+  `_is_domain_ending`, and the token after `tumblr` is kept. An ID left by
+  another host's size suffix is still dropped on the second run.
 - **A dashed frame size is dropped only from a list** (`RELEASE_DROP_RE`):
   `1920-1080` is a resolution, but a dashed number pair is far more often a
   year range, so only standard widths against standard heights qualify,

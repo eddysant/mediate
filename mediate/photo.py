@@ -21,6 +21,7 @@ from typing import Optional
 from .exiftool import exiftool_available, run_exiftool
 from .ffmpegcmd import DEFAULT_PHOTO_EFFORT, _build_command
 from .proc import run as _run
+from .scanner import JPEG_EXTS
 
 log = logging.getLogger("mediate")
 
@@ -77,7 +78,7 @@ def _convert_photo(
     )
     if (
         direct.returncode == 0
-        or (src.suffix.lower() not in (".jpg", ".jpeg", ".gif") and not decode_failure)
+        or (src.suffix.lower() not in (*JPEG_EXTS, ".gif") and not decode_failure)
     ):
         return direct
 
@@ -109,7 +110,7 @@ def _convert_photo(
         finally:
             png.unlink(missing_ok=True)
 
-    if src.suffix.lower() not in (".jpg", ".jpeg") or not decode_failure:
+    if src.suffix.lower() not in JPEG_EXTS or not decode_failure:
         return direct
 
     jpegtran = _jpegtran_path()

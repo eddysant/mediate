@@ -14,7 +14,9 @@ from .probe import webp_animation_info
 log = logging.getLogger("mediate")
 
 # Photos convertible by cwebp.
-PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
+# JPEG under any of its names: browsers save ".jfif", older tools ".jpe".
+JPEG_EXTS = (".jpg", ".jpeg", ".jfif", ".jpe")
+PHOTO_EXTS = {*JPEG_EXTS, ".png", ".tif", ".tiff"}
 
 # HEIC/HEIF need a macOS `sips` decode step first and are opt-in.
 HEIC_EXTS = {".heic", ".heif"}
@@ -63,6 +65,42 @@ def is_excluded(directory: Path, exclude: "frozenset[Path]") -> bool:
     of them on the next run (deleted them, under --hard-delete).
     """
     return bool(exclude) and directory.resolve() in exclude
+
+
+# What browsers, aria2, yt-dlp and torrent clients call a file they have not
+# finished. Never converted or renamed, only reported.
+PARTIAL_EXTS = {
+    ".crdownload", ".part", ".partial", ".download", ".opdownload",
+    ".aria2", ".ytdl", ".!ut", ".!qb",
+}
+
+
+def find_partial_downloads(root: Path, exclude: Iterable[Path] = ()) -> List[Path]:
+    """Unfinished downloads under root, in the directories iter_media walks.
+
+    Safari's ".download" is a directory, so directories count and are not
+    entered. Hidden names are skipped, which covers mediate's own temp files.
+    """
+    excluded = frozenset(path.resolve() for path in exclude)
+    found: List[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        kept = []
+        for d in sorted(dirnames):
+            if d.startswith(".") or Path(d).suffix.lower() in BUNDLE_EXTS:
+                continue
+            if is_excluded(here / d, excluded):
+                continue
+            if Path(d).suffix.lower() == ".download":
+                found.append(here / d)
+                continue
+            kept.append(d)
+        dirnames[:] = kept
+        found.extend(
+            here / name for name in sorted(filenames)
+            if not name.startswith(".") and Path(name).suffix.lower() in PARTIAL_EXTS
+        )
+    return found
 
 
 def iter_media(root: Path, exclude: Iterable[Path] = ()) -> Iterator[MediaJob]:

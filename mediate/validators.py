@@ -25,6 +25,7 @@ from typing import Tuple
 
 from .exiftool import exiftool_available, run_exiftool
 from .probe import check_video_integrity
+from .scanner import JPEG_EXTS
 
 
 log = logging.getLogger("mediate")
@@ -334,7 +335,7 @@ def verify_photo_metadata(src: Path, output: Path) -> Tuple[bool, str]:
     try:
         with src.open("rb") as handle:
             head = handle.read(256 * 1024)
-        if (ext in (".jpg", ".jpeg") and b"Exif\x00\x00" in head) or (
+        if (ext in JPEG_EXTS and b"Exif\x00\x00" in head) or (
             ext == ".png" and b"eXIf" in head
         ):
             with output.open("rb") as handle:
@@ -467,8 +468,7 @@ def verify_mp4_layout(output: Path) -> Tuple[bool, str]:
 
 
 _ICC_SNIFF_MARKERS = {
-    ".jpg": b"ICC_PROFILE\0",
-    ".jpeg": b"ICC_PROFILE\0",
+    **dict.fromkeys(JPEG_EXTS, b"ICC_PROFILE\0"),
     ".png": b"iCCP",
     ".tif": b"ICC_PROFILE\0",
     ".tiff": b"ICC_PROFILE\0",

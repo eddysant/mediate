@@ -4,7 +4,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mediate.probe import webp_animation_info
+from mediate.converters import photo_format
 from mediate.scanner import find_live_photo_companions, iter_media
+
+
+class JpegExtensionTests(unittest.TestCase):
+    def test_every_jpeg_extension_is_a_photo_and_repacks_as_jpeg_xl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.jpg", "b.jpeg", "c.jfif", "d.JPE"):
+                (Path(tmp) / name).write_bytes(b"x")
+            jobs = list(iter_media(Path(tmp)))
+        self.assertEqual([(j.path.name, j.kind) for j in jobs],
+                         [(n, "photo") for n in ("a.jpg", "b.jpeg", "c.jfif", "d.JPE")])
+        for job in jobs:
+            self.assertEqual(photo_format(job.path, "webp", jpeg_xl=True), "jxl")
+            self.assertEqual(photo_format(job.path, "webp"), "webp")
 
 
 class ScannerTests(unittest.TestCase):
