@@ -55,7 +55,7 @@ from .photo import (
     ffmpeg_can_decode_heic,
 )
 from .progress import ConversionCancelled, run_ffmpeg_progress
-from .scanner import MediaJob
+from .scanner import JPEG_EXTS, MediaJob
 from .safety import SafetyError, SourceSnapshot, ensure_output_capacity
 from .transaction import ReplacementTransaction, TransactionError
 from .validators import (
@@ -102,9 +102,6 @@ class Options:
     dispose: Optional[Disposer] = None
     dispose_label: str = "delete original"
     transaction_root: Optional[Path] = None
-
-
-JPEG_EXTS = (".jpg", ".jpeg")
 
 
 def photo_format(path: Path, output_format: str, jpeg_xl: bool = False) -> str:

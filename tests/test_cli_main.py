@@ -196,6 +196,30 @@ class RenamePhaseTests(MainTestCase):
         self.assertIn("cannot load plan", out)
 
 
+class PartialDownloadTests(MainTestCase):
+    def test_unfinished_downloads_are_listed_and_left_alone(self):
+        self.touch("sub/clip_one.mp4.crdownload")
+        self.touch("clip_two.mkv.part")
+        self.touch(".hidden.part.mp4")
+        self.touch("parked/old.part")
+        (self.root / "Safari.mp4.download").mkdir()
+        self.touch("Safari.mp4.download/clip_three.mp4.part")
+        for argv in (["--rename-only"], ["--dry-run"]):
+            with self.subTest(argv):
+                code, out = run_main(
+                    [str(self.root), *argv, "--graveyard", str(self.root / "parked")])
+                self.assertEqual(code, 0, out)
+                self.assertIn("unfinished downloads, left alone: 3", out)
+                self.assertIn("sub/clip_one.mp4.crdownload", out)
+                self.assertNotIn("clip_three", out)
+                self.assertNotIn("old.part", out)
+        self.assertTrue((self.root / "clip_two.mkv.part").exists())
+
+    def test_nothing_is_said_without_any(self):
+        self.touch("a.jpg")
+        self.assertNotIn("unfinished", run_main([str(self.root), "--rename-only"])[1])
+
+
 class LoggingTests(MainTestCase):
     def test_repeated_runs_do_not_duplicate_handlers(self):
         self.touch("a.jpg")

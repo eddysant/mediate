@@ -30,13 +30,14 @@ Rules, in order of application per file:
   (exiftool if installed), video creation_time (ffprobe), or file mtime.
 
 Safety: a rename never overwrites; collisions are logged skips. Live Photo
-.mov halves mirror their still's rename, .aae/.xmp sidecars follow their
-media file. Every applied batch is recorded in .mediate-renames.json at the
+.mov halves mirror their still's rename, .aae/.xmp sidecars, subtitles and
+metadata files follow their media file. Every applied batch is recorded in .mediate-renames.json at the
 library root; `--undo-renames` reverses the most recent batch.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -52,7 +53,8 @@ from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .exiftool import run_exiftool
 from .scanner import (
-    BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PHOTO_EXTS, VIDEO_EXTS, is_excluded,
+    BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PARTIAL_EXTS, PHOTO_EXTS, VIDEO_EXTS,
+    is_excluded,
 )
 
 log = logging.getLogger("mediate")
@@ -63,6 +65,25 @@ RENAME_EXTS = (
     | {".webp", ".avif", ".jxl"}
 )
 SIDECAR_EXTS = {".aae", ".xmp"}
+# Other files that belong to a media file by sharing its name: subtitles, and
+# what yt-dlp, gallery-dl and media servers write beside a download. Players
+# find them by name, so they follow the rename. Unlike SIDECAR_EXTS they are
+# never disposed of with an original.
+COMPANION_EXTS = {
+    ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".smi",
+    ".nfo", ".json", ".description",
+}
+# What may stand between the media file's name and that extension: languages
+# and subtitle flags (".en.forced.srt", ".pt-BR.vtt", ".info.json"). Anything
+# else ("Show.S01E02.srt" beside "Show.mp4") is a different file's name.
+COMPANION_TAIL_RE = re.compile(
+    r"^(?:\.(?:[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*|forced|full|signs|default|orig"
+    r"|info|live_chat|english|french|spanish|german|italian|portuguese|russian"
+    r"|japanese|korean|chinese))*\.[a-z]+$",
+    re.IGNORECASE,
+)
+# One spelling per format in the names this tool writes.
+EXT_ALIASES = {".jfif": ".jpg", ".jpe": ".jpg"}
 MANIFEST_NAME = ".mediate-renames.json"
 
 GUID_RE = re.compile(
@@ -156,6 +177,11 @@ PIXIV_RE = re.compile(r"^\d{5,}_p\d+$", re.IGNORECASE)
 # Names whose dots/format are meaningful (timestamps): skip word cleanup.
 NO_CLEAN_RE = re.compile(r"^(?:screen ?shot|screenshot|whatsapp)", re.IGNORECASE)
 DATE_START_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+# The release date in a scene name: "Site.23.05.01.Title.XXX.1080p" (always
+# year first there). Dotted triples elsewhere may be day first or a version.
+SCENE_DATE_RE = re.compile(
+    r"(?<=[^\W_])\.(?P<y>(?:20)?\d\d)\.(?P<m>\d\d)\.(?P<d>\d\d)(?=[.\s]|$)"
+)
 
 # Release/encode tags. A token only counts as a whole word: its neighbours
 # must be separators, brackets or the ends of the name, so "Hevcraft" and
@@ -188,8 +214,10 @@ RELEASE_TAIL_RE = re.compile(
 # sit in the middle of a name that carries on afterwards.
 RELEASE_DROP_RE = re.compile(
     _W_START
-    + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|\d{3,4}[pi](?:24|25|30|48|50|60|120)?"
+    + r"(?:\d{3,4}[ ]?[x×][ ]?\d{3,4}[pi]?|v?\d{3,4}[pi](?:24|25|30|48|50|60|120)?"
     r"|[48]k(?:24|25|30|48|50|60|120)?|uhd|watermark(?:ed)?|spoilers?"
+    # Frame rate and bitrate: "30fps", "23.976 fps", "8000kbps", "128kbit".
+    r"|\d{2,3}(?:\.\d{1,3})?[ ]?fps|\d{2,5}[ ]?kb(?:ps|its?)"
     # A dashed frame size ("1920-1080") only from standard sizes, because a
     # dashed pair of numbers is usually a year range ("1999-2005").
     r"|(?:7680|4096|3840|2560|1920|1440|1280|1024|960|854|720|640)-"
@@ -234,8 +262,10 @@ BARE_HEIGHT_RE = re.compile(r"^\s*(?:240|360|480|540|576|720|1080|1440|2160|4320
 def _is_release_group(content: str) -> bool:
     if BARE_HEIGHT_RE.match(content):
         return True
+    # "[brazzers.xxx 3]" is this tool's own site tag; reading its "xxx" as a
+    # scene marker threw the tag away on the next run.
     return bool(
-        RELEASE_CUT_RE.search(content)
+        any(not _is_domain_ending(content, m) for m in RELEASE_CUT_RE.finditer(content))
         or RELEASE_DROP_RE.search(content)
         or RELEASE_DETAIL_RE.search(content)
     )
@@ -250,7 +280,7 @@ def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
         m.group(0).lower() in SITE_TLDS
         and m.start() >= 2 and stem[m.start() - 1] == "."
         and stem[m.start() - 2].isalnum()
-        and (m.end() == len(stem) or stem[m.end()] in "-_+ \t")
+        and (m.end() == len(stem) or stem[m.end()] in "-_+ \t]")
     )
 
 
@@ -265,6 +295,9 @@ SIZE_LABEL_RE = re.compile(
     # Compressors and retina exports: "beach-min" (TinyPNG), "-optimized",
     # "_compressed", "@2x". "-min" only after a letter: "5-min" is minutes.
     r"|(?<=[^\W\d_])-min|[._-](?:optimi[sz]ed|compressed)|@[23]x"
+    # AI upscalers: "_enhanced", "_topaz_upscaled", "-ai-upscaled-4x". A
+    # tool's name only together with the word: Topaz is also a surname.
+    r"|[._-](?:(?:topaz|gigapixel|remini|ai)[._-]?){0,2}(?:upscaled?|enhanced)(?:[._-]?\dx)?"
     # youtube-dl's format code: "clip-f137". Lower-case, three digits, so a
     # car ("Ferrari-F430") keeps its name.
     r"|(?-i:[.-]f\d{3}))$",
@@ -315,6 +348,71 @@ def _url_decode(stem: str) -> str:
     return decoded.replace("/", " ")
 
 
+HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-f]+|[a-z]+\d*);", re.IGNORECASE)
+
+
+def _html_decode(stem: str) -> str:
+    """"Jane &amp; Mary" -> "Jane & Mary", also when escaped twice. A decoded
+    "/" becomes a space, and a control character leaves the name alone."""
+    decoded = stem
+    while HTML_ENTITY_RE.search(decoded):
+        step = html.unescape(decoded)
+        if step == decoded:
+            break
+        decoded = step
+    if decoded == stem or any(ord(c) < 32 or c == "\ufffd" for c in decoded):
+        return stem
+    return decoded.replace("/", " ")
+
+
+# A downloader's or app's own name in front: "snaptik_…", "RDT_2023…".
+# Joined by "_" or "-" only: "Reddit stories" is a title.
+DOWNLOADER_RE = re.compile(
+    r"^(?:reddit|rdt|snaptik|ssstik|snapinsta|snapsave)[_-]+(?=[^\W_])", re.IGNORECASE
+)
+# A TikTok or Twitter post number (18-19 digits) ending a readable name,
+# perhaps before a browser's "(1)". With a counter after it ("<id> - 01") the
+# number is what keeps one post's pictures together, so it stays.
+POST_NUMBER_RE = re.compile(
+    r"^(?P<base>.*?[^\W\d_].*?)[\s_.-]+(?:\d{18,19}|\[\d{18,19}\])"
+    r"(?P<copy>[ ]*\(\d{1,3}\))?$"
+)
+# Hashtags closing a post's caption, two or more: a single one may be part of
+# the sentence ("Support #MeToo"), unless it is a tag that only asks for
+# reach. "#5" is a number, not a tag. A counter may follow.
+_HASHTAG = r"#[^\s#]*[^\W\d_][^\s#]*"
+HASHTAGS_RE = re.compile(
+    r"(?<=[^\s_#])[\s_]+(?:" + _HASHTAG + r"(?:[\s_]*" + _HASHTAG + r")+"
+    r"|#(?:fyp|foryou|foryoupage|viral|shorts|reels|tiktok))"
+    r"(?=(?:[ ]*[\(\[]\d{1,4}[\)\]])?$)",
+    re.IGNORECASE,
+)
+
+
+def strip_download_junk(stem: str) -> str:
+    """Remove what a download adds around a post's caption: the tool's name,
+    the post number, closing hashtags. For files only: a folder called
+    "reddit_pics" was named by a person."""
+    stem = _strip_host_suffixes(_html_decode(_url_decode(stem)))
+    if PROTECTED_RE.match(stem):
+        return stem
+    stem = DOWNLOADER_RE.sub("", stem)
+    m = POST_NUMBER_RE.match(stem)
+    if m:
+        stem = m.group("base") + (m.group("copy") or "")
+    stripped = HASHTAGS_RE.sub("", stem)
+    # A caption that is nothing but hashtags keeps them.
+    return stem if stripped.startswith("#") and " " not in stripped else stripped
+
+
+def _scene_date(m: "re.Match[str]") -> str:
+    year = int(m.group("y")[-2:]) + 2000
+    try:
+        return "." + date(year, int(m.group("m")), int(m.group("d"))).isoformat()
+    except ValueError:
+        return m.group(0)
+
+
 def _strip_host_suffixes(stem: str) -> str:
     """What hosts and photo apps glue on after the name, outermost first: a
     cache hash, the source file's extension, Google Photos' "_Original", a
@@ -341,7 +439,7 @@ def strip_release_tags(stem: str) -> str:
     # Google Photos keeps the unedited copy as "<name>_Original". Removed
     # before anything else, and without the tidy-up below, so a name that
     # has nothing else to strip keeps every dot it had.
-    stem = _strip_host_suffixes(_url_decode(stem))
+    stem = _strip_host_suffixes(_html_decode(_url_decode(stem)))
     original = stem
     out = []
     pos = 0
@@ -377,6 +475,8 @@ def strip_release_tags(stem: str) -> str:
             if trimmed == stem.rstrip(" ._-") or not trimmed.strip(" ._-"):
                 break
             stem = trimmed
+    if cut or re.search(r"\d{3,4}p(?![A-Za-z])", original, re.IGNORECASE):
+        stem = SCENE_DATE_RE.sub(_scene_date, stem)
     if stem == original:
         return original  # nothing release-like: leave every dot where it was
     # Only now tidy what the removals left behind ("Title .2019", "( )").
@@ -496,11 +596,21 @@ def _drop_word_ids(stem: str) -> str:
 TRAILING_ID_RE = re.compile(r"^(?P<base>.*?\S)[ _-]+(?P<id>[A-Za-z0-9_-]{11})$")
 
 
+# One ordinary piece of a name: a word, a number, or a word with a number.
+PLAIN_PIECE_RE = re.compile(r"(?:[A-Za-z]?[a-z]+|[A-Z]+)\d{0,4}|\d+")
+
+
 def _looks_like_id(token: str) -> bool:
     """An ID, not a word: it has a letter and switches between letters and
     digits, or between cases mid-token, at least twice. "Masterpiece",
     "Episode2023" and an 11-digit number do not qualify."""
     if not any(c.isalpha() for c in token):
+        return False
+    # "_" and "-" occur in real IDs, but also between words: "Beach_01_HQ",
+    # "01-May-2023" and "doe-150x150" are eleven characters by coincidence.
+    pieces = [p for p in re.split(r"[_-]+", token) if p]
+    if (all(PLAIN_PIECE_RE.fullmatch(p) for p in pieces)
+            or any(RELEASE_DROP_RE.fullmatch(p) for p in pieces)):
         return False
     core = token.replace("-", "").replace("_", "")
     digit_flips = sum(1 for a, b in zip(core, core[1:]) if a.isdigit() != b.isdigit())
@@ -580,6 +690,10 @@ def _drop_trailing_token(stem: str) -> str:
     """Drop a scrambled token left at the end of a readable name, once any
     counter has been taken off ("Bamboo_Swetie q3NUmJOI-5" -> "Bamboo_Swetie")."""
     m = TRAILING_TOKEN_RE.match(stem)
+    if m and m.group("base").casefold() == "tumblr":
+        # "tumblr <id>" is what an earlier run left of "tumblr_<id>_1280":
+        # the ID is all that names the file, with its size or without.
+        return stem
     if m and _is_scrambled(m.group("tok")) and any(c.isalpha() for c in m.group("base")):
         return m.group("base")
     return stem
@@ -667,6 +781,12 @@ def _titled_number(stem: str, m: "re.Match[str]") -> bool:
             and sep[:1].isspace() and sep[-1:].isspace())
 
 
+# "photo-3-of-12", "(3 of 12)": a counter that also gives the total.
+OF_TOTAL_RE = re.compile(
+    r"^(?P<base>.*?[^\s_.-])(?:[\s_.-]*(?P<open>[\(\[])\s*|[\s_.-]+)"
+    r"(?P<n>\d{1,3})[\s_-]*of[\s_-]*(?P<total>\d{1,3})\s*[\)\]]?$",
+    re.IGNORECASE,
+)
 MID_COUNTER_RE = re.compile(r"^(?P<head>.*?\S)[ ]*\((?P<n>\d{1,4})\)(?P<tail>[ ]+[-–][ ]+\S.*)$")
 # Quotation marks, straight or curly, unless between two letters or digits:
 # that is an apostrophe ("Charlotte's", "90's", "5'11").
@@ -689,7 +809,14 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
             break
         stem = m.group("base")
         dup = True
-    stem = _drop_word_ids(strip_release_tags(stem))
+    stem = _drop_word_ids(strip_release_tags(strip_download_junk(stem)))
+    m = OF_TOTAL_RE.match(stem)
+    titled = False
+    if m and 1 <= int(m.group("n")) <= int(m.group("total")):
+        if m.group("n", "total") == ("7", "9") and not m.group("open"):
+            titled = True  # Star Trek's Seven of Nine, a cosplay staple
+        else:
+            stem = f"{m.group('base')} ({m.group('n')})"
     m = SIZE_SUFFIX_RE.match(stem)
     sized = bool(m) or keep_token
     if m:
@@ -719,6 +846,8 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
             # Camera and screenshot names ("IMG_1234") are counters already.
             if still and not (PROTECTED_RE.match(stem) or NO_CLEAN_RE.match(stem)):
                 patterns += (NUM_SPACE_RE, NUM_GLUED_RE, NUM_YEAR_DASH_RE)
+            if titled:
+                patterns = ()
             for pattern in patterns:
                 m = pattern.match(stem)
                 if m:
@@ -1127,8 +1256,8 @@ TOKEN_KEEP = 12
 
 def _shorten_tokens(
     randoms: List[Tuple[Path, str, str, str]]
-) -> Iterator[Tuple[Path, str, str]]:
-    """Yield (path, folder, token) with each token cut to TOKEN_KEEP chars.
+) -> Iterator[Tuple[Path, str, str, str]]:
+    """Yield (path, folder, token, ext) with each token cut to TOKEN_KEEP chars.
 
     Where two tokens in one folder (same folder name and extension) share
     that prefix, just those are lengthened until they differ: numbering them
@@ -1138,7 +1267,7 @@ def _shorten_tokens(
     groups: Dict[Tuple, List[Tuple[Path, str, str]]] = {}
     for path, folder, token, ext in randoms:
         groups.setdefault((path.parent, folder.casefold(), ext), []).append((path, folder, token))
-    for members in groups.values():
+    for (_, _, ext), members in groups.items():
         folded = [token.casefold() for _, _, token in members]
         for i, (path, folder, token) in enumerate(members):
             keep = TOKEN_KEEP
@@ -1146,7 +1275,89 @@ def _shorten_tokens(
                 if j != i:
                     shared = len(os.path.commonprefix([folded[i], other]))
                     keep = max(keep, shared + 1)
-            yield path, folder, token[:keep]
+            yield path, folder, token[:keep], ext
+
+
+# A media extension with a URL's leftovers stuck to it: "a.jpg!d",
+# "a.jpg?w=1024", "a.jpg:large", "a.jpg@600w.com".
+URL_EXT_RE = re.compile(
+    r"^(?P<stem>.+?)\.(?:"
+    + "|".join(sorted((e[1:] for e in RENAME_EXTS), key=len, reverse=True))
+    + r")[!?&@:].*$",
+    re.IGNORECASE,
+)
+_HEIC_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1"}
+_MP4_BRANDS = {
+    b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"dash", b"MSNV",
+}
+
+
+def sniff_media_ext(path: Path) -> Optional[str]:
+    """The extension a file's first bytes call for, or None if they are not
+    a format recognised here."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(64)
+    except OSError:
+        return None
+    if head[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] == b"RIFF":
+        return {b"WEBP": ".webp", b"AVI ": ".avi"}.get(head[8:12])
+    if head[:4] == b"\x1a\x45\xdf\xa3":
+        return ".webm" if b"webm" in head else ".mkv" if b"matroska" in head else None
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"avif", b"avis"):
+            return ".avif"
+        if brand in _HEIC_BRANDS:
+            return ".heic"
+        if brand == b"qt  ":
+            return ".mov"
+        if brand in _MP4_BRANDS:
+            return ".mp4"
+    return None
+
+
+def _recover_ext(path: Path) -> Optional[Tuple[str, str]]:
+    """(stem, extension) for a file whose name hides that it is media: no
+    extension at all, or one with URL leftovers. The contents decide."""
+    suffix = path.suffix.lower()
+    if suffix in PARTIAL_EXTS:
+        return None
+    m = URL_EXT_RE.match(path.name)
+    if m:
+        stem = m.group("stem")
+    elif not suffix and not re.fullmatch(r"[0-9a-f]{40}", path.name):
+        # 40 hex digits and no extension is how an iPhone backup names its
+        # files; renaming one breaks the backup.
+        stem = path.name
+    else:
+        return None
+    ext = sniff_media_ext(path)
+    return (stem, ext) if ext else None
+
+
+def _companion_names(
+    companions: List[Path],
+    stems: Dict[Tuple[Path, str], str],
+    names: Dict[Tuple[Path, str], str],
+) -> Iterator[Rename]:
+    """Renames for subtitles and metadata files, matched on the longest media
+    name they start with: the stem ("clip.en.srt") or the whole file name
+    ("photo.jpg.json")."""
+    for path in companions:
+        dots = [i for i, c in enumerate(path.name) if c == "." and i]
+        for i in reversed(dots):
+            key, tail = (path.parent, path.name[:i]), path.name[i:]
+            new = names.get(key) or stems.get(key)
+            if new is not None and COMPANION_TAIL_RE.match(tail):
+                yield Rename(path, path.with_name(new + tail))
+                break
 
 
 def plan_renames(
@@ -1158,28 +1369,50 @@ def plan_renames(
     movs: List[_Member] = []
     sidecars: List[Path] = []
     randoms: List[Tuple[Path, str, str, str]] = []
+    companions: List[Path] = []
+    final_stems: Dict[Tuple[Path, str], str] = {}
+    video_stems: Dict[Tuple[Path, str], str] = {}
+    final_names: Dict[Tuple[Path, str], str] = {}
+    old_stems: Dict[Path, str] = {}
 
     def finalize(path: Path, new_stem: str, ext: str) -> str:
         if date_prefix and not DATE_START_RE.match(new_stem):
             new_stem = f"{media_date(path)} {new_stem}"
         new_stem = fit_within_name_max(new_stem, ext)
-        plans.append(Rename(path, path.with_name(new_stem + ext)))
+        emit(path, new_stem, ext)
         return new_stem  # what actually got emitted (mirrors/sidecars follow it)
+
+    def emit(path: Path, new_stem: str, ext: str) -> None:
+        plans.append(Rename(path, path.with_name(new_stem + ext)))
+        key = (path.parent, old_stems[path])
+        final_stems[key] = new_stem
+        final_names[path.parent, path.name] = new_stem + ext
+        if ext in VIDEO_EXTS | MP4_EXTS:
+            # A subtitle belongs to the video, not to a thumbnail beside it.
+            video_stems[key] = new_stem
 
     for path in _walk_files(root, excluded):
         ext = path.suffix.lower()
         if ext in SIDECAR_EXTS:
             sidecars.append(path)
             continue
+        if ext in COMPANION_EXTS:
+            companions.append(path)
+            continue
+        stem = path.name[: -len(path.suffix)] if path.suffix else path.name
         twitter = TWITTER_EXT_RE.match(path.suffix)
         if twitter:
             ext = "." + twitter.group("ext").lower()
         if ext not in RENAME_EXTS:
-            continue
-        stem = path.name[: -len(path.suffix)] if path.suffix else path.name
+            recovered = _recover_ext(path)
+            if recovered is None:
+                continue
+            stem, ext = recovered
+        ext = EXT_ALIASES.get(ext, ext)
+        old_stems[path] = stem
         # Noise such as "_watermarked" is stripped first, or a hash carrying
         # it would not be recognised as the random token it is.
-        core = strip_release_tags(stem)
+        core = strip_release_tags(strip_download_junk(stem))
         if GUID_RE.match(core) or looks_random(core):
             # The folder name goes through the same cleanup the file would
             # have had; otherwise --rename-folders tidies the directory to
@@ -1210,7 +1443,7 @@ def plan_renames(
             # them collide. The bracket also marks the name as settled, so a
             # re-run leaves it alone.
             base, video_id = trailing
-            cleaned = clean_base(strip_release_tags(base), still=ext in STILL_EXTS)
+            cleaned = clean_base(strip_release_tags(strip_download_junk(base)), still=ext in STILL_EXTS)
             if cleaned:
                 finalize(path, f"{cleaned} [{video_id}]", ext)
                 continue
@@ -1233,12 +1466,11 @@ def plan_renames(
 
     _borrow_casing([m for ms in groups.values() for m in ms] + movs)
 
-    for path, folder, token in _shorten_tokens(randoms):
-        finalize(path, f"{folder} [{token}]", path.suffix.lower())
+    for path, folder, token, ext in _shorten_tokens(randoms):
+        finalize(path, f"{folder} [{token}]", ext)
 
-    final_stems: Dict[Tuple[Path, str], str] = {}
     for member, final_stem in _assign(groups):
-        final_stems[(member.path.parent, member.stem)] = finalize(member.path, final_stem, member.ext)
+        finalize(member.path, final_stem, member.ext)
 
     # A .mov sharing dir+stem with a still is (likely) a Live Photo half:
     # mirror the still's rename so the pairing convention survives.
@@ -1246,13 +1478,13 @@ def plan_renames(
     for member in movs:
         mirrored = final_stems.get((member.path.parent, member.stem))
         if mirrored is not None:
-            plans.append(Rename(member.path, member.path.with_name(mirrored + member.ext)))
+            emit(member.path, mirrored, member.ext)
         else:
             key = (member.path.parent, member.cleaned.casefold(),
                    (member.parsed.site or "").casefold(), member.ext)
             mov_groups.setdefault(key, []).append(member)
     for member, final_stem in _assign(mov_groups):
-        final_stems[(member.path.parent, member.stem)] = finalize(member.path, final_stem, member.ext)
+        finalize(member.path, final_stem, member.ext)
 
     for sidecar in sidecars:
         stem = sidecar.name[: -len(sidecar.suffix)]
@@ -1261,6 +1493,8 @@ def plan_renames(
             plans.append(
                 Rename(sidecar, sidecar.with_name(new_stem + sidecar.suffix.lower()))
             )
+
+    plans.extend(_companion_names(companions, {**final_stems, **video_stems}, final_names))
 
     return [p for p in plans if p.dst.name != p.src.name]
 

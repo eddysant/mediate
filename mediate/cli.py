@@ -23,7 +23,6 @@ from .ffmpegcmd import (
 from .converters import (
     CONVERTED,
     FAILED,
-    JPEG_EXTS,
     PLANNED,
     REPAIRED,
     REMUXED,
@@ -38,7 +37,9 @@ from .disposal import GRAVEYARD, HARD, TRASH, make_disposer
 from .journal import RunJournal
 from .progress import CANCELLATION, LIVE_PROGRESS, ConversionCancelled
 from .safety import DiskSpaceReservations, SafetyError
-from .scanner import find_live_photo_companions, iter_media
+from .scanner import (
+    JPEG_EXTS, find_live_photo_companions, find_partial_downloads, iter_media,
+)
 from .transaction import recover_transactions
 
 log = logging.getLogger("mediate")
@@ -776,7 +777,9 @@ def main(argv=None) -> int:
     opts, dispose_label = built
 
     if args.rename_only:
-        return run_rename_phase(root, args)
+        code = run_rename_phase(root, args)
+        report_partial_downloads(root, args)
+        return code
 
     from .probe import (
         MP4_HEVC,
@@ -863,7 +866,9 @@ def main(argv=None) -> int:
     if not jobs:
         log.info("nothing to convert")
         save_probe_cache()
-        return run_rename_phase(root, args) if args.rename else 0
+        code = run_rename_phase(root, args) if args.rename else 0
+        report_partial_downloads(root, args)
+        return code
 
     runnable, planned_skips = plan_jobs(
         jobs,
@@ -953,7 +958,26 @@ def main(argv=None) -> int:
         # Rename runs after conversion so freshly produced .webp/.mp4 files
         # get their names standardized in the same pass.
         run_rename_phase(root, args)
+    report_partial_downloads(root, args)
     return 1 if tally[FAILED] else 0
+
+
+# Enough to recognise what stalled without a dead queue filling the screen.
+MAX_PARTIALS_SHOWN = 20
+
+
+def report_partial_downloads(root: Path, args: argparse.Namespace) -> None:
+    """List unfinished downloads, which are otherwise passed over silently."""
+    partials = find_partial_downloads(root, exclude=_excluded_dirs(args))
+    if not partials:
+        return
+    log.info("unfinished downloads, left alone: %d", len(partials))
+    for path in partials[:MAX_PARTIALS_SHOWN]:
+        log.info("  %s", path.relative_to(root))
+    for path in partials[MAX_PARTIALS_SHOWN:]:
+        log.debug("  %s", path.relative_to(root))
+    if len(partials) > MAX_PARTIALS_SHOWN:
+        log.info("  … and %d more", len(partials) - MAX_PARTIALS_SHOWN)
 
 
 def run_rename_phase(root: Path, args: argparse.Namespace) -> int:

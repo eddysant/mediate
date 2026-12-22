@@ -18,7 +18,9 @@ from mediate.renamer import (
     plan_folder_renames,
     plan_renames,
     record_batch,
+    sniff_media_ext,
     split_trailing_id,
+    strip_download_junk,
     strip_release_tags,
     undo_last_batch,
 )
@@ -335,6 +337,277 @@ class TrailingIdTests(unittest.TestCase):
             "7onH1yCeTak",                         # nothing readable before it
         ):
             self.assertIsNone(split_trailing_id(stem), stem)
+
+
+class DownloadJunkTests(unittest.TestCase):
+    """What bulk downloads put around a name."""
+
+    def test_words_of_eleven_characters_are_not_video_ids(self):
+        for stem in ("Jane Doe Beach_1080p", "jane-doe-150x150", "Jane_Doe_Beach_01_HQ",
+                     "Jane Doe Beach_v720P", "Jane Doe 01-May-2023", "Jane Set_12_pic3"):
+            self.assertIsNone(split_trailing_id(stem), stem)
+        # Real IDs may contain "_" and "-" too.
+        for video_id in ("a_bC3dE5fGh", "xQ-7w9Wg_cQ", "dQw4w9WgXcQ"):
+            self.assertEqual(split_trailing_id(f"Song {video_id}"), ("Song", video_id))
+        # The leading-ID rule drops what it matches, so it matters there too.
+        self.assertEqual(parse_stem("Set_12_pic3 Jane").base, "Set_12_pic3 Jane")
+
+    def test_html_entities(self):
+        for stem, want in (
+            ("Jane &amp; Mary", "Jane & Mary"),
+            ("Jane &amp;amp; Mary", "Jane & Mary"),
+            ("Jane&#39;s day", "Jane's day"),
+            ("a &#47; b", "a   b"),
+            ("a &#0;&#7; b", None),
+            ("AT&T; live", None),
+            ("Q&A session", None),
+        ):
+            self.assertEqual(strip_download_junk(stem), want or stem, stem)
+        self.assertEqual(strip_release_tags("Jane &amp; Mary"), "Jane & Mary")
+
+    def test_frame_rate_and_bitrate(self):
+        for stem in ("Clip_30fps", "Clip 23.976fps", "Clip 60 fps", "Clip 8000kbps",
+                     "Clip_720p_30fps_H264-128kbit_AAC", "Clip (60fps 128kbit)"):
+            self.assertEqual(strip_release_tags(stem), "Clip", stem)
+
+    def test_upscaler_suffixes(self):
+        for stem in ("jane_doe_enhanced", "jane_doe_topaz_upscaled", "jane_doe-ai-upscaled-4x",
+                     "jane_doe_remini-enhanced"):
+            self.assertEqual(strip_release_tags(stem), "jane_doe", stem)
+        for stem in ("Jane_Topaz", "Living Enhanced", "jane_ai"):
+            self.assertEqual(strip_release_tags(stem), stem)
+
+    def test_downloader_prefixes(self):
+        self.assertEqual(strip_download_junk("reddit_jane_doe"), "jane_doe")
+        self.assertEqual(strip_download_junk("RDT_20230501_123456"), "20230501_123456")
+        self.assertEqual(strip_download_junk("snaptik_7123456789012345678"), "7123456789012345678")
+        for stem in ("Reddit stories", "reddit", "reddit_"):
+            self.assertEqual(strip_download_junk(stem), stem)
+        # A folder's name was given by a person.
+        self.assertEqual(strip_release_tags("reddit_pics"), "reddit_pics")
+
+    def test_post_numbers(self):
+        for stem, want in (
+            ("@jane_beach_7123456789012345678", "@jane_beach"),
+            ("Beach day [7123456789012345678]", "Beach day"),
+            ("beach_7123456789012345678 (1)", "beach (1)"),
+            # The number keeps one post's pictures together.
+            ("jane - 1654321098765432109 - 01", None),
+            ("7123456789012345678", None),
+            ("VID_712345678901234567", None),
+            ("beach 20230501123456789", None),  # 17 digits: a timestamp
+        ):
+            self.assertEqual(strip_download_junk(stem), want or stem, stem)
+
+    def test_closing_hashtags(self):
+        for stem, want in (
+            ("Jane Doe #beach #summer #fyp", "Jane Doe"),
+            ("Jane_Doe_#beach_#summer", "Jane_Doe"),
+            ("Jane Doe #beach#summer", "Jane Doe"),
+            ("Jane Doe #fyp", "Jane Doe"),
+            ("Jane Doe #a #b (2)", "Jane Doe (2)"),
+            ("Support #MeToo", None),
+            ("Track #5", None),
+            ("Tracks #5 #6", None),
+            ("#beach #summer", None),
+            ("#beach #summer #sun", None),
+            ("#beach #summer in Rio", None),
+        ):
+            self.assertEqual(strip_download_junk(stem), want or stem, stem)
+
+    def test_counter_with_a_total(self):
+        for stem, base, number in (
+            ("jane-doe-photo-3-of-12", "jane-doe-photo", 3),
+            ("Jane Doe (3 of 12)", "Jane Doe", 3),
+            ("Jane Doe [03_of_12]", "Jane Doe", 3),
+            ("Jane Doe (7 of 9)", "Jane Doe", 7),
+        ):
+            for still in (True, False):
+                p = parse_stem(stem, still=still)
+                self.assertEqual((p.base, p.number), (base, number), stem)
+        # Volume labels keep their number in the title.
+        p = parse_stem("Movie Part 1 of 2")
+        self.assertEqual((p.base, p.number), ("Movie Part 1", None))
+        for stem in ("Jeri Ryan 7 of 9", "jeri-ryan-7-of-9"):
+            p = parse_stem(stem, still=True)
+            self.assertEqual((p.base, p.number), (stem, None))
+        self.assertIsNone(parse_stem("Class 12 of 3").number)
+
+    def test_scene_dates(self):
+        for stem, want in (
+            ("Site.23.05.01.Jane.Doe.XXX.1080p.MP4-KTR", "Site.2023-05-01.Jane.Doe"),
+            ("Site.2023.05.01.Jane.1080p", "Site.2023-05-01.Jane"),
+            ("Site.23.13.01.Jane.XXX.1080p", "Site.23.13.01.Jane"),  # no month 13
+            ("Site.23.02.30.Jane.XXX.1080p", "Site.23.02.30.Jane"),
+            ("Jane.01.05.23", "Jane.01.05.23"),  # no scene tag: day first?
+            ("Jane.01.05.23.HQ", "Jane.01.05.23"),
+        ):
+            self.assertEqual(strip_release_tags(stem), want, stem)
+
+
+class LibraryFixture(unittest.TestCase):
+    JPEG = b"\xff\xd8\xff\xe0" + b"\0" * 60
+    MP4 = b"\0\0\0\x20ftypisom" + b"\0" * 52
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "Folder"
+        self.root.mkdir()
+
+    def plans(self):
+        return {p.src.name: p.dst.name for p in plan_renames(self.root)}
+
+    def write(self, name, data):
+        (self.root / name).write_bytes(data)
+
+
+class MediaExtensionTests(LibraryFixture):
+    def test_sniffed_formats(self):
+        for data, want in (
+            (self.JPEG, ".jpg"),
+            (b"\x89PNG\r\n\x1a\n", ".png"),
+            (b"GIF89a", ".gif"),
+            (b"RIFF\0\0\0\0WEBPVP8 ", ".webp"),
+            (b"RIFF\0\0\0\0AVI LIST", ".avi"),
+            (b"RIFF\0\0\0\0WAVEfmt ", None),
+            (b"\x1a\x45\xdf\xa3\x01B\x82\x84webm", ".webm"),
+            (b"\x1a\x45\xdf\xa3\x01B\x82\x88matroska", ".mkv"),
+            (self.MP4, ".mp4"),
+            (b"\0\0\0\x18ftypheic", ".heic"),
+            (b"\0\0\0\x18ftypavif", ".avif"),
+            (b"\0\0\0\x18ftypqt  ", ".mov"),
+            (b"\0\0\0\x18ftypM4A ", None),
+            (b"plain text", None),
+            (b"", None),
+        ):
+            self.write("probe", data)
+            self.assertEqual(sniff_media_ext(self.root / "probe"), want, data[:16])
+
+    def test_other_jpeg_extensions_become_jpg(self):
+        self.write("Misty Vale (1).jfif", b"x")
+        self.write("Misty Vale (2).JPE", b"x")
+        self.write("Misty Vale (3).jpg", b"x")
+        self.assertEqual(self.plans(), {
+            "Misty Vale (1).jfif": "Misty Vale [1].jpg",
+            "Misty Vale (2).JPE": "Misty Vale [2].jpg",
+            "Misty Vale (3).jpg": "Misty Vale [3].jpg",
+        })
+
+    def test_url_leftovers_and_missing_extensions_are_read_from_the_contents(self):
+        self.write("Misty One.jpg!d", self.JPEG)
+        self.write("Misty Two.jpg?w=1024&url=a.com", self.JPEG)
+        self.write("Misty Three.jpg:large", self.JPEG)
+        self.write("Misty Four", self.MP4)
+        self.write("Misty Five.png?x=1", self.JPEG)  # the contents win
+        self.assertEqual(self.plans(), {
+            "Misty One.jpg!d": "Misty One.jpg",
+            "Misty Two.jpg?w=1024&url=a.com": "Misty Two.jpg",
+            "Misty Three.jpg:large": "Misty Three.jpg",
+            "Misty Four": "Misty Four.mp4",
+            "Misty Five.png?x=1": "Misty Five.jpg",
+        })
+
+    def test_other_files_are_left_alone(self):
+        self.write("README", b"plain text")
+        self.write("notes.txt", self.JPEG)
+        self.write("page.jpg?w=1", b"<html>expired link</html>")
+        self.write("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", self.JPEG)  # iPhone backup
+        for name in ("a.jpg.crdownload", "b.mp4.part", "c.jpg?x.part"):
+            self.write(name, self.JPEG)
+        self.assertEqual(self.plans(), {})
+
+    def test_a_random_name_gets_the_corrected_extension_too(self):
+        self.write("ue73up.jpg_large", b"x")
+        self.write("ab12cd3.jfif", b"x")
+        self.assertEqual(self.plans(), {
+            "ue73up.jpg_large": "Folder [ue73up].jpg",
+            "ab12cd3.jfif": "Folder [ab12cd3].jpg",
+        })
+
+
+class RerunTests(LibraryFixture):
+    """What one run writes, the next must leave alone."""
+
+    def test_finished_names_do_not_change_again(self):
+        for name in (
+            "tumblr_nk92gedlwl1rrq7ino1_1280.webp",
+            "tumblr_oq99t9VSva1u8gax7o1_r1_1280_Original.webp",
+            "Brazzers.xxx - Hot scene.mp4",
+            "hot scene - brazzers.xxx-3.mp4",
+            "Jane_Doe_Beach_01_HQ.jpg",
+            "jane-doe-150x150.jpg",
+            "jane-doe-photo-3-of-12.jpg",
+            "Site.23.05.01.Jane.Doe.XXX.1080p.mp4",
+            "Jane Doe #beach #fyp.mp4",
+            "@jane_beach_7123456789012345678.mp4",
+        ):
+            with self.subTest(name):
+                self.write(name, b"x")
+                apply_renames(plan_renames(self.root), self.root, dry_run=False)
+                self.assertEqual(self.plans(), {})
+                for path in self.root.iterdir():
+                    path.unlink()
+
+    def test_a_tumblr_id_and_a_site_tag_survive(self):
+        self.write("tumblr nk92gedlwl1rrq7ino1.webp", b"x")
+        self.write("Hot scene [Brazzers.xxx].mp4", b"x")
+        self.assertEqual(self.plans(), {})
+
+
+class CompanionFileTests(LibraryFixture):
+    """Subtitles and metadata files follow their media file."""
+
+    def check(self, renames):
+        for name in renames:
+            self.write(name, b"x")
+        self.assertEqual(self.plans(), {k: v for k, v in renames.items() if k != v})
+
+    def test_subtitles_and_metadata_follow_the_video(self):
+        self.check({
+            "Jane_Doe.mp4": "Jane Doe.mp4",
+            "Jane_Doe.srt": "Jane Doe.srt",
+            "Jane_Doe.en.srt": "Jane Doe.en.srt",
+            "Jane_Doe.pt-BR.forced.vtt": "Jane Doe.pt-BR.forced.vtt",
+            "Jane_Doe.info.json": "Jane Doe.info.json",
+            "Jane_Doe.mp4.json": "Jane Doe.mp4.json",
+        })
+
+    def test_they_follow_every_kind_of_rename(self):
+        self.check({
+            "Song 7onH1yCeTak.mp4": "Song [7onH1yCeTak].mp4",
+            "Song 7onH1yCeTak.en.vtt": "Song [7onH1yCeTak].en.vtt",
+            "ue73up.mp4": "Folder [ue73up].mp4",
+            "ue73up.srt": "Folder [ue73up].srt",
+            "ue73up.xmp": "Folder [ue73up].xmp",
+            "clip (4).mov": "clip [4].mov",
+            "clip (4).srt": "clip [4].srt",
+        })
+
+    def test_the_video_wins_over_a_thumbnail(self):
+        # The stills close their gap, the lone video keeps its number.
+        self.check({
+            "clip (3).avi": "Clip [3].avi",
+            "clip (3).srt": "Clip [3].srt",
+            "clip (3).webp": "Clip [1].webp",
+            "clip (4).webp": "Clip [2].webp",
+        })
+
+    def test_another_files_companion_is_left_alone(self):
+        self.check({
+            "Show_One.mp4": "Show One.mp4",
+            "Show_One.S01E02.srt": "Show_One.S01E02.srt",
+            "Show_One_More.srt": "Show_One_More.srt",
+            "package.json": "package.json",
+        })
+        # A dotted name belongs to the longest match.
+        for old in self.root.iterdir():
+            old.unlink()
+        self.check({
+            "Show.mp4": "Show.mp4",
+            "Show.Ep.mp4": "Show Ep.mp4",
+            "Show.Ep.srt": "Show Ep.srt",
+        })
 
 
 class PlanRenamesTests(unittest.TestCase):

@@ -271,6 +271,24 @@ number.
 Years are never read as either number. A stray `~` at the end of a name is
 dropped.
 
+**Download leftovers** go: the tool's name in front (`reddit_`, `RDT_`,
+`snaptik_`, `ssstik_`, `snapinsta_`, `snapsave_`), a TikTok or Twitter post
+number at the end (`@jane_beach_7123456789012345678.mp4` → `@jane beach.mp4`;
+with a counter after it the number stays, since it holds one post's pictures
+together), and closing hashtags (`Jane Doe #beach #fyp` → `Jane Doe`; a single
+one stays unless it is `#fyp`, `#viral` and the like, as in `Support #MeToo`).
+HTML entities are decoded (`Jane &amp; Mary` → `Jane & Mary`), upscaler
+suffixes dropped (`_enhanced`, `_topaz_upscaled`), and a counter that gives
+its total counts (`photo-3-of-12` → `photo [3]`; `Part 1 of 2` stays `Part 1`,
+and an unbracketed `7 of 9` is left to Star Trek).
+
+**Extensions** — `.jfif` and `.jpe` are JPEGs: they are converted like any
+other, and written as `.jpg` when renamed. A file with no extension, or with a URL's leftovers on it
+(`beach.jpg!d`, `beach.jpg?w=1024`, `beach.jpg:large`), gets the one its
+contents call for, and is converted on the next run. Unfinished downloads
+(`.crdownload`, `.part`, `.aria2`, …) are never touched, only listed at the end
+of a run.
+
 **Release tags** are stripped: encode groups in brackets
 (`(DVDRip 720x480p x265 HEVC)`, `(Dual Audio)`, `[1080p]`) along with an
 encoder name glued on after them, everything from the first source or codec
@@ -278,13 +296,15 @@ marker in a scene name (`Movie.Name.2019.1080p.BluRay.x264-YTS.LT` →
 `Movie Name 2019`), together with the language, `WEB` and `REPACK`/`PROPER`
 labels just before that marker (`Date.Mig.Noegen.S03E06.DANISH.720p.WEB.H264-BALLIN`
 → `Date Mig Noegen S03E06`; with no marker, `Charlotte's Web` keeps its web), `xxx` scene tags (`Title - xXx.KTR.ss` → `Title`), and
-resolutions, dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`, and
+resolutions, frame rates and bitrates (`30fps`, `8000kbps`), dimensions (`1920x1080`, `1920 x 1080`, `1920×1080`, and
 `1920-1080` when both are standard frame sizes, so `1999-2005` stays) and labels
 like `720p`, `1080HD`, platform names (`Patreon`, `OnlyFans`, `Fansly`,
 `ManyVids` — as a web address they stay a site tag), `4K`, `HD`, `Eng Sub`, `NSFW`, `18+` wherever they stand. An
 episode number left behind becomes the tag:
 `La Blue Girl - 01 (DVDRip 720x480p x265 HEVC AC3x2 2.0x2)(Dual Audio)sxales.mp4`
-→ `La Blue Girl [1].mp4`.
+→ `La Blue Girl [1].mp4`. In a scene name the release date is written out:
+`Site.23.05.01.Title.XXX.1080p` → `Site 2023-05-01 Title`. Elsewhere such a
+triple stays as it is, since it could be day first.
 
 **Volumes** keep their number in the name: `Saga Vol-1` → `Saga Vol 1`,
 `Saga Volume (2)` → `Saga Volume 2`, likewise `Book` and `Part`
@@ -301,7 +321,8 @@ episode number left behind becomes the tag:
 **Video-site IDs** trailing a readable name go into brackets:
 `nhac thoa than cuc hay-u9kbMXCkgyg.mp4` → `nhac thoa than cuc hay [u9kbMXCkgyg].mp4`.
 They are kept rather than dropped, because two downloads of one title often
-differ only by their ID. A token written twice is kept once
+differ only by their ID. Words that merely add up to eleven characters
+(`Beach_1080p`, `Beach_01_HQ`, `01-May-2023`) are not IDs. A token written twice is kept once
 (`Bluesky video #3ltc5rczrk22x 3ltc5rczrk22x` → `Bluesky video [3ltc5rczrk22x]`).
 An ID that *opens* a name is dropped
 (`EPORNER.COM - BgIJOG366Cz Your dolls (1080)` → `Your dolls [EPORNER.COM]`);
@@ -326,8 +347,9 @@ re-runs idempotent.
 
 **Safety** — a rename never overwrites, symlinks are skipped, names are
 trimmed to the filesystem's 255-byte limit with the numbering tag kept intact,
-and Live Photo halves and `.aae`/`.xmp` sidecars follow their media file so
-pairings survive. Every applied batch is recorded in `.mediate-renames.json`
+and Live Photo halves, `.aae`/`.xmp` sidecars, subtitles (`.srt`, `.en.srt`,
+`.vtt`, `.ass`, …) and metadata files (`.info.json`, `.nfo`, `.description`)
+follow their media file so pairings survive. Every applied batch is recorded in `.mediate-renames.json`
 at the library root, and `--undo-renames` reverses the most recent batch,
 repeatable batch by batch.
 
