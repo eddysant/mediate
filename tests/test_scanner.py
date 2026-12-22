@@ -9,6 +9,12 @@ from mediate.scanner import find_live_photo_companions, iter_media
 
 
 class JpegExtensionTests(unittest.TestCase):
+    def test_an_aria2_download_in_progress_is_not_a_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.mp4", "a.mp4.aria2", "b.mp4"):
+                (Path(tmp) / name).write_bytes(b"x")
+            self.assertEqual([j.path.name for j in iter_media(Path(tmp))], ["b.mp4"])
+
     def test_every_jpeg_extension_is_a_photo_and_repacks_as_jpeg_xl(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("a.jpg", "b.jpeg", "c.jfif", "d.JPE"):

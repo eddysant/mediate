@@ -352,6 +352,67 @@ class DownloadJunkTests(unittest.TestCase):
         # The leading-ID rule drops what it matches, so it matters there too.
         self.assertEqual(parse_stem("Set_12_pic3 Jane").base, "Set_12_pic3 Jane")
 
+    def test_scene_names_ending_in_xxx_are_not_sites(self):
+        for stem, want in (
+            ("Site.23.05.01.Jane.Doe.XXX-KTR", "Site.2023-05-01.Jane.Doe"),
+            ("Jane.Doe.Beach.1080p.XXX-KTR", "Jane.Doe.Beach"),
+            ("Jane.Doe.XXX", "Jane.Doe"),
+            ("Jane 1080p.XXX", "Jane"),
+            ("brazzers.xxx-3", None),
+            ("www.brazzers.xxx-3", None),
+            ("Scene (brazzers.xxx)", None),
+        ):
+            self.assertEqual(strip_release_tags(stem), want or stem, stem)
+
+    def test_camel_case_words_are_not_ids(self):
+        for stem in ("janeDoe-BeachDay-02", "Jane BeachDayFun"):
+            self.assertIsNone(split_trailing_id(stem), stem)
+        for video_id in ("BaDcFeHgJiK", "CneMuBeTaLo"):
+            self.assertEqual(split_trailing_id(f"Song {video_id}"), ("Song", video_id))
+
+    def test_bracketed_and_url_sites(self):
+        for stem, base, site in (
+            ("[Site.com] Jane Doe - Beach", "Jane Doe - Beach", "Site.com"),
+            ("Jane Doe (my-site.com) Beach", "Jane Doe Beach", "my-site.com"),
+            ("Jane Doe (site.com)", "Jane Doe", "site.com"),
+            ("https___www.site.com_jane", "_jane", "site.com"),
+            ("http_jane", "http_jane", None),
+            ("www.tv", "", "www.tv"),
+            ("(site.com)", "(site.com)", None),  # nothing else to be named by
+        ):
+            p = parse_stem(stem)
+            self.assertEqual((p.base, p.site), (base, site), stem)
+
+    def test_reddit_image_ids(self):
+        self.assertEqual(strip_download_junk("jane-doe-v0-ab1cd2ef3gh4a"), "jane-doe")
+        self.assertEqual(strip_download_junk("jane-doe-v0-ab1cd2ef3gh4a (1)"), "jane-doe (1)")
+        for stem in ("app-v0-beta", "jane-v0-abcdefghijklm", "v0-ab1cd2ef3gh4a"):
+            self.assertEqual(strip_download_junk(stem), stem)
+
+    def test_copies_of_copies(self):
+        for stem in ("X - Copy - Copy", "X - Copy - Copy (2)", "X copy copy 2"):
+            p = parse_stem(stem)
+            self.assertEqual((p.base, p.is_dup), ("X", True), stem)
+        self.assertEqual(parse_stem("photocopy (2)").base, "photocopy")
+
+    def test_camera_and_recording_names(self):
+        for stem in ("_MG_1234", "_DSC1234", "Screen Recording 2023-05-01 at 12.30.45"):
+            self.assertEqual(clean_base(parse_stem(stem, still=True).base, still=True), stem)
+
+    def test_stand_in_characters_and_fancy_letters(self):
+        for stem, want in (
+            ("Jane ｜ Beach？", "Jane - Beach"),
+            ("Jane： Beach", "Jane - Beach"),
+            ("at 12：30", "at 12-30"),
+            ("AC⧸DC ＂Live＂", "AC DC Live"),
+            ("\U0001d4d9\U0001d4ea\U0001d4f7\U0001d4ee", "Jane"),
+            ("Ｊａｎｅ ２", "Jane 2"),
+            ("ℋ𝑒𝓁𝓁𝑜", "Hello"),
+            ("何？｜歌：夏", None),
+            ("Jane™ 🔥 №5", None),
+        ):
+            self.assertEqual(strip_release_tags(stem), want or stem, stem)
+
     def test_html_entities(self):
         for stem, want in (
             ("Jane &amp; Mary", "Jane & Mary"),
@@ -541,6 +602,10 @@ class RerunTests(LibraryFixture):
             "Site.23.05.01.Jane.Doe.XXX.1080p.mp4",
             "Jane Doe #beach #fyp.mp4",
             "@jane_beach_7123456789012345678.mp4",
+            "[Site.com] Jane Doe - Beach.mp4",
+            "https___www.site.com_jane-doe.jpg",
+            "Jane ｜ Beach？ [dQw4w9WgXcQ].mp4",
+            "janeDoe-BeachDay-02.jpg",
         ):
             with self.subTest(name):
                 self.write(name, b"x")
@@ -856,13 +921,65 @@ class PlanRenamesTests(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(plan["misty vale (1).AAE"], "Misty Vale [1].aae")
 
-    def test_series_are_per_extension(self):
-        self.touch("trip (1).jpg")
-        self.touch("trip (3).png")
+    def test_stills_share_a_series_and_videos_have_their_own(self):
+        # A run leaves the JPEGs that would not shrink beside new WebPs:
+        # numbered apart, photo 3 became a second "[2]".
+        self.touch("trip (1).webp")
+        self.touch("trip (2).jpg")
+        self.touch("trip (4).png")
+        self.touch("trip (3).mp4")
+        plan = self.plan()
+        self.assertEqual(plan["trip (1).webp"], "Trip [1].webp")
+        self.assertEqual(plan["trip (2).jpg"], "Trip [2].jpg")
+        self.assertEqual(plan["trip (4).png"], "Trip [3].png")
+        self.assertEqual(plan["trip (3).mp4"], "Trip [3].mp4")
+
+    def test_one_picture_in_two_formats_keeps_one_number(self):
+        for name in ("trip (1).jpg", "trip (1).webp", "trip (3).jpg", "trip (3).webp",
+                     "beach_day.jpg", "beach_day.webp", "IMG_1234.heic", "IMG_1234.jpg"):
+            self.touch(name)
+        # Only the first pair is a conversion, which copies the time.
+        for n, name in enumerate(("trip (1).jpg", "trip (1).webp", "trip (3).jpg", "trip (3).webp",
+                                  "beach_day.jpg", "beach_day.webp")):
+            stamp = 1_600_000_000 + (0 if n < 2 else n * 100)
+            os.utime(self.root / name, (stamp, stamp))
         plan = self.plan()
         self.assertEqual(plan["trip (1).jpg"], "Trip [1].jpg")
-        # Alone in its .png series, (3) keeps its number.
-        self.assertEqual(plan["trip (3).png"], "Trip [3].png")
+        self.assertEqual(plan["trip (1).webp"], "Trip [1].webp")
+        self.assertEqual(plan["trip (3).jpg"], "Trip [2].jpg")
+        self.assertEqual(plan["trip (3).webp"], "Trip [3].webp")
+        self.assertEqual(plan["beach_day.jpg"], "Beach Day.jpg")
+        self.assertEqual(plan["beach_day.webp"], "Beach Day.webp")
+        self.assertNotIn("IMG_1234.heic", plan)
+        self.assertNotIn("IMG_1234.jpg", plan)
+
+    def test_two_spellings_of_jpeg_do_not_collide(self):
+        self.touch("beach_day.jpg")
+        self.touch("beach_day.jfif")
+        self.assertEqual(sorted(self.plan().values()), ["Beach Day [1].jpg", "Beach Day.jpg"])
+        self.touch("beach_day.avif")
+        self.assertEqual(sorted(self.plan().values()),
+                         ["Beach Day [1].jpg", "Beach Day.avif", "Beach Day.jpg"])
+
+    def test_disc_folders_are_left_alone(self):
+        self.touch("My_Film/VIDEO_TS/VTS_01_1.VOB")
+        self.touch("My_Film/BDMV/STREAM_X/a_b.m2ts")
+        self.touch("My_Film/bonus_clip.mp4")
+        self.assertEqual(self.plan(), {"bonus_clip.mp4": "bonus clip.mp4"})
+        self.assertEqual([p.dst.name for p in plan_folder_renames(self.root)], ["My Film"])
+        self.assertEqual(plan_renames(self.root / "My_Film/VIDEO_TS"), [])
+
+    def test_an_aria2_download_in_progress_is_left_alone(self):
+        self.touch("Jane_Doe.mp4")
+        self.touch("Jane_Doe.mp4.aria2")
+        self.touch("Jane_Two.mp4")
+        self.assertEqual(self.plan(), {"Jane_Two.mp4": "Jane Two.mp4"})
+
+    def test_a_finished_name_still_loses_stand_in_characters(self):
+        self.touch("Jane ｜ Beach？ [dQw4w9WgXcQ].mp4")
+        self.touch("Jane_Doe [dQw4w9WgXcQ].mp4")
+        self.assertEqual(self.plan(), {
+            "Jane ｜ Beach？ [dQw4w9WgXcQ].mp4": "Jane - Beach [dQw4w9WgXcQ].mp4"})
 
     def test_dashed_name_with_dash_numbering(self):
         self.touch("Tilly-Marsh-001.jpg")

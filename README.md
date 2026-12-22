@@ -212,7 +212,9 @@ A series of two or more compacts to start at 1 with gaps closed, and zero-pads
 once it reaches double digits so lexical order matches numeric order. A file
 that is alone in its series keeps its own number (`Events-5` → `Events [5]`):
 with no gap to close, renumbering it would only lose the number. Series are per
-directory + base name + site + extension. A parenthesised year is not
+directory + base name + site + extension, except that all still formats count as
+one: a set of which some photos stayed `.jpg` and others became `.webp` is
+numbered straight through. The same picture kept in two formats shares its number. A parenthesised year is not
 numbering — `The Matrix (1999).mp4` keeps it. A counter in front of the title moves to the
 end: `Elena Di Cioccio (48) - 'Piove' (2022).mp4` → `Elena di Cioccio - Piove (2022) [48].mp4`
 (a year there stays put). Google Photos' `_Original` suffix is dropped
@@ -272,12 +274,16 @@ Years are never read as either number. A stray `~` at the end of a name is
 dropped.
 
 **Download leftovers** go: the tool's name in front (`reddit_`, `RDT_`,
-`snaptik_`, `ssstik_`, `snapinsta_`, `snapsave_`), a TikTok or Twitter post
+`snaptik_`, `ssstik_`, `snapinsta_`, `snapsave_`) or a saved address (`https___`), Reddit's
+image ID (`jane-doe-v0-ab1cd2ef3gh4a` → `Jane Doe`), a TikTok or Twitter post
 number at the end (`@jane_beach_7123456789012345678.mp4` → `@jane beach.mp4`;
 with a counter after it the number stays, since it holds one post's pictures
 together), and closing hashtags (`Jane Doe #beach #fyp` → `Jane Doe`; a single
 one stays unless it is `#fyp`, `#viral` and the like, as in `Support #MeToo`).
-HTML entities are decoded (`Jane &amp; Mary` → `Jane & Mary`), upscaler
+HTML entities are decoded (`Jane &amp; Mary` → `Jane & Mary`), "fancy" letters
+become plain ones (`𝓙𝓪𝓷𝓮` → `Jane`), the wide symbols yt-dlp writes for
+forbidden characters are resolved (`Jane ｜ Beach？` → `Jane - Beach`, but not in a
+Japanese, Chinese or Korean name, where they are ordinary punctuation), upscaler
 suffixes dropped (`_enhanced`, `_topaz_upscaled`), and a counter that gives
 its total counts (`photo-3-of-12` → `photo [3]`; `Part 1 of 2` stays `Part 1`,
 and an unbracketed `7 of 9` is left to Star Trek).
@@ -287,7 +293,8 @@ other, and written as `.jpg` when renamed. A file with no extension, or with a U
 (`beach.jpg!d`, `beach.jpg?w=1024`, `beach.jpg:large`), gets the one its
 contents call for, and is converted on the next run. Unfinished downloads
 (`.crdownload`, `.part`, `.aria2`, …) are never touched, only listed at the end
-of a run.
+of a run, and neither is a file aria2 is still writing (`clip.mp4` beside
+`clip.mp4.aria2`).
 
 **Release tags** are stripped: encode groups in brackets
 (`(DVDRip 720x480p x265 HEVC)`, `(Dual Audio)`, `[1080p]`) along with an
@@ -310,7 +317,8 @@ triple stays as it is, since it could be day first.
 `Saga Volume (2)` → `Saga Volume 2`, likewise `Book` and `Part`
 (`fantasy-8-part-4-960x540` → `fantasy 8 part 4`).
 
-**Websites** move into the tag, including unusual endings like `.xxx`,
+**Websites** move into the tag, without `www.` and with any brackets of their own
+(`[Site.com] Jane Doe` → `Jane Doe [Site.com]`), including unusual endings like `.xxx`,
 `.porn` or country codes (`hot scene - brazzers.xxx-3` →
 `hot scene [brazzers.xxx 3]`). Endings that are ordinary words (`.to`,
 `.live`, `.photo`) are not treated as sites, or dotted names would be: `Nova-Quinn-Example.com-4` →
@@ -337,8 +345,9 @@ the counter: `web cam Bamboo_Swetie (5) q3NUmJOI-5` → `web cam Bamboo Swetie [
 lengthened only where two in one folder would otherwise match. Noise such as
 `watermarked` is dropped first.
 
-**Left verbatim** — camera counters (`IMG_1234`, `DSC_0001`, `PXL_…`) and
-screenshot/WhatsApp names, where the dots and digits are data. Names already
+**Left verbatim** — everything inside a disc's `VIDEO_TS` or `BDMV` folder, camera
+counters (`IMG_1234`, `_MG_1234`, `DSC_0001`, `PXL_…`) and screenshot, screen
+recording and WhatsApp names, where the dots and digits are data. Names already
 carrying an unrecognized `[…]` tag are left alone too, which is what makes
 re-runs idempotent.
 

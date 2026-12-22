@@ -13,7 +13,8 @@ Rules, in order of application per file:
   non-digit before the dash so dates ("2023-01-05") survive.
 - A website token in the stem ("Nova-Quinn-Example.com-4") moves into the
   bracket tag: "Nova Quinn [Example.com 1]".
-- Survivors are renumbered per (directory, base, site, extension) series:
+- Survivors are renumbered per (directory, base, site, extension) series,
+  all still formats counting as one extension:
   always compacted to start at 1, gaps closed, zero-padded to two digits
   once the series reaches double digits, re-emitted as " [N]"/" [site N]".
   When two or more *unnumbered* files clean to the same base they would all
@@ -54,7 +55,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 from .exiftool import run_exiftool
 from .scanner import (
     BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PARTIAL_EXTS, PHOTO_EXTS, VIDEO_EXTS,
-    is_excluded,
+    is_downloading, is_excluded,
 )
 
 log = logging.getLogger("mediate")
@@ -143,7 +144,7 @@ STILL_EXTS = PHOTO_EXTS | HEIC_EXTS | {".webp", ".avif", ".jxl"}
 COPY_OF_RE = re.compile(r"^copy(?:[ _]*\(\d+\))?[ _]+of[ _]+(?P<base>.+)$", re.IGNORECASE)
 # Windows' "X - Copy (2)": the (2) is read as the counter first, which leaves
 # this word behind.
-COPY_WORD_TAIL_RE = re.compile(r"^(?P<base>.*?\S)[ _]*-?[ _]*copy$", re.IGNORECASE)
+COPY_WORD_TAIL_RE = re.compile(r"^(?P<base>.*?\S)[ _-]+copy$", re.IGNORECASE)
 COPY_PAREN_RE = re.compile(r"^(?P<base>.*?)[ _-]*\(\s*copy\s*(?P<n>\d+)?\s*\)$", re.IGNORECASE)
 COPY_TAIL_RE = re.compile(r"^(?P<base>.*?)[ _-]+copy(?:[ _-]*(?P<n>\d+))?$", re.IGNORECASE)
 # Endings that mark a website in a filename. Deliberately a list, not "any
@@ -167,15 +168,21 @@ SITE_RE = re.compile(
     r"(?=$|[-_+\s])",
     re.IGNORECASE,
 )
+BRACKET_SITE_RE = re.compile(
+    r"[\[\(](?P<site>(?:[A-Za-z0-9-]+\.)+(?:" + "|".join(SITE_TLDS) + r"))[\]\)]",
+    re.IGNORECASE,
+)
 # Camera counters: nothing human-readable to fix, leave the stem verbatim.
 PROTECTED_RE = re.compile(
-    r"^(?:(?:IMG|DSC[NF]?|MVI|VID|PXL|GOPR|PANO|DJI)[-_]?E?\d+(?:[-_]\d+)*"
+    r"^(?:_?(?:IMG|DSC[NF]?|MVI|VID|PXL|GOPR|PANO|DJI)[-_]?E?\d+(?:[-_]\d+)*"
+    # Canon's Adobe RGB form of IMG_1234.
+    r"|_MG_\d+"
     # A pixiv download: artwork ID and page ("98393712_p0").
     r"|\d{5,}_p\d+)$", re.IGNORECASE
 )
 PIXIV_RE = re.compile(r"^\d{5,}_p\d+$", re.IGNORECASE)
 # Names whose dots/format are meaningful (timestamps): skip word cleanup.
-NO_CLEAN_RE = re.compile(r"^(?:screen ?shot|screenshot|whatsapp)", re.IGNORECASE)
+NO_CLEAN_RE = re.compile(r"^(?:screen ?shot|screen ?recording|whatsapp)", re.IGNORECASE)
 DATE_START_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 # The release date in a scene name: "Site.23.05.01.Title.XXX.1080p" (always
 # year first there). Dotted triples elsewhere may be day first or a version.
@@ -275,12 +282,19 @@ def _is_domain_ending(stem: str, m: "re.Match[str]") -> bool:
     """A cut marker that is really a site's ending: "xxx" right after
     "label." and followed by the end of the name or a separator, exactly as
     SITE_RE would read it. "Title.XXX.1080p" (followed by a dot) and
-    "Title - xXx.KTR" (preceded by a space) are still scene tags."""
+    "Title - xXx.KTR" (preceded by a space) are still scene tags, and so is
+    one after several dotted words or a resolution ("Jane.Doe.XXX-KTR",
+    "1080p.XXX"): a site has one label there, "www." aside."""
+    labels = re.search(r"(?:[A-Za-z0-9]+\.)*$", stem[: m.start()]).group(0).split(".")[:-1]
+    if labels and labels[0].lower() == "www":
+        labels = labels[1:]
+    if len(labels) > 1 or any(RELEASE_DROP_RE.fullmatch(label) for label in labels):
+        return False
     return (
         m.group(0).lower() in SITE_TLDS
         and m.start() >= 2 and stem[m.start() - 1] == "."
         and stem[m.start() - 2].isalnum()
-        and (m.end() == len(stem) or stem[m.end()] in "-_+ \t]")
+        and (m.end() == len(stem) or stem[m.end()] in "-_+ \t])")
     )
 
 
@@ -365,6 +379,50 @@ def _html_decode(stem: str) -> str:
     return decoded.replace("/", " ")
 
 
+# Characters yt-dlp and Windows tools put in place of ones a file name may
+# not hold. Quotes and brackets go, a slash is a gap, a bar or a colon
+# separates two parts of a title.
+_WIDE_SYMBOLS = {
+    "\uff02": "", "\uff0a": "", "\uff1c": "", "\uff1e": "", "\uff1f": "",
+    "\u29f8": " ", "\u29f9": " ", "\uff0f": " ", "\uff3c": " ",
+}
+WIDE_SYMBOL_RE = re.compile("[" + "".join(_WIDE_SYMBOLS) + "]")
+WIDE_SEPARATOR_RE = re.compile(r"\s*[\uff5c\uff1a]\s*")
+# In Japanese, Chinese or Korean the same characters are ordinary punctuation.
+CJK_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+# "Fancy" letters: mathematical alphabets (with the few that live among the
+# letterlike symbols), and full-width Latin letters and digits.
+FANCY_RE = re.compile(
+    "[\U0001d400-\U0001d7ff\u210a-\u2113\u211b-\u211d\u2102\u2115\u2119\u211a\u2124"
+    "\u2128\u212c\u212d\u212f-\u2131\u2133\u2134\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]+"
+)
+
+
+def _plain_characters(stem: str) -> str:
+    """Letters dressed up as symbols become letters, and look-alikes for
+    forbidden characters become what they stood for."""
+    stem = FANCY_RE.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), stem)
+    if CJK_RE.search(stem) or not (
+        WIDE_SYMBOL_RE.search(stem) or WIDE_SEPARATOR_RE.search(stem)
+    ):
+        return stem
+    # Between digits a colon is a clock: "12:30" -> "12-30".
+    stem = re.sub(r"(?<=\d)\uff1a(?=\d)", "-", stem)
+    stem = WIDE_SEPARATOR_RE.sub(" - ", stem)
+    stem = WIDE_SYMBOL_RE.sub(lambda m: _WIDE_SYMBOLS[m.group(0)], stem)
+    return re.sub(r"\s+", " ", stem).strip(" -")
+
+
+def _decode(stem: str) -> str:
+    return _plain_characters(_html_decode(_url_decode(stem)))
+
+
+# "https___www.site.com_title": a saved address, before a domain only.
+URL_SCHEME_RE = re.compile(r"^https?[\s_:/.-]+(?=(?:[A-Za-z0-9-]+\.)+[A-Za-z])", re.IGNORECASE)
+# Reddit's own file names end in "-v0-" and the image's 13-character ID.
+REDDIT_ID_RE = re.compile(
+    r"(?<=[^\W_])-v0-(?=[a-z0-9]*\d)[a-z0-9]{12,14}(?=(?:[ ]*\(\d{1,3}\))?$)"
+)
 # A downloader's or app's own name in front: "snaptik_…", "RDT_2023…".
 # Joined by "_" or "-" only: "Reddit stories" is a title.
 DOWNLOADER_RE = re.compile(
@@ -393,10 +451,11 @@ def strip_download_junk(stem: str) -> str:
     """Remove what a download adds around a post's caption: the tool's name,
     the post number, closing hashtags. For files only: a folder called
     "reddit_pics" was named by a person."""
-    stem = _strip_host_suffixes(_html_decode(_url_decode(stem)))
+    stem = _strip_host_suffixes(_decode(stem))
     if PROTECTED_RE.match(stem):
         return stem
-    stem = DOWNLOADER_RE.sub("", stem)
+    stem = DOWNLOADER_RE.sub("", URL_SCHEME_RE.sub("", stem))
+    stem = REDDIT_ID_RE.sub("", stem)
     m = POST_NUMBER_RE.match(stem)
     if m:
         stem = m.group("base") + (m.group("copy") or "")
@@ -439,7 +498,7 @@ def strip_release_tags(stem: str) -> str:
     # Google Photos keeps the unedited copy as "<name>_Original". Removed
     # before anything else, and without the tidy-up below, so a name that
     # has nothing else to strip keeps every dot it had.
-    stem = _strip_host_suffixes(_html_decode(_url_decode(stem)))
+    stem = _strip_host_suffixes(_decode(stem))
     original = stem
     out = []
     pos = 0
@@ -597,7 +656,8 @@ TRAILING_ID_RE = re.compile(r"^(?P<base>.*?\S)[ _-]+(?P<id>[A-Za-z0-9_-]{11})$")
 
 
 # One ordinary piece of a name: a word, a number, or a word with a number.
-PLAIN_PIECE_RE = re.compile(r"(?:[A-Za-z]?[a-z]+|[A-Z]+)\d{0,4}|\d+")
+# "BeachDay" counts as words when each part after the first has three letters.
+PLAIN_PIECE_RE = re.compile(r"(?:[A-Za-z]?[a-z]+(?:[A-Z][a-z]{2,})*|[A-Z]+)\d{0,4}|\d+")
 
 
 def _looks_like_id(token: str) -> bool:
@@ -865,8 +925,7 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
                         break
                     number = candidate
                     stem = m.group("base")
-                    word = COPY_WORD_TAIL_RE.match(stem)
-                    if word:
+                    while word := COPY_WORD_TAIL_RE.match(stem):
                         # "X - Copy (2)": a copy, numbered with X's series.
                         dup = True
                         stem = word.group("base")
@@ -900,12 +959,21 @@ def parse_stem(stem: str, still: bool = False, keep_token: bool = False) -> Pars
                         dup = True
                         number = int(m.group("n")) if m.group("n") else None
                         stem = m.group("base")
+                        # "X - Copy - Copy": a copy of a copy.
+                        while m := COPY_WORD_TAIL_RE.match(stem):
+                            stem = m.group("base")
                         break
     if site is None:
-        m = SITE_RE.search(stem)
-        if m:
+        m = BRACKET_SITE_RE.search(stem)
+        if m and (stem[: m.start()] + stem[m.end():]).strip(" ._-"):
+            # "[Site.com] Title": the brackets go along with the site.
+            site = m.group("site")
+            stem = f"{stem[: m.start()].rstrip()} {stem[m.end():].lstrip()}".strip()
+        elif m := SITE_RE.search(stem):
             site = m.group("site")
             stem = stem[: m.start("site")] + stem[m.end("site"):]
+    if site:
+        site = re.sub(r"^www\.(?=.*\.)", "", site, flags=re.IGNORECASE)
     stem = _drop_leading_id(stem)
     if not sized:
         # A host's ID before a size suffix is the file's identity, not junk.
@@ -1144,8 +1212,20 @@ class _Member:
     ext: str
 
 
+# A DVD's or Blu-ray's folders: players find the files by these exact names.
+DISC_DIRS = {"video_ts", "audio_ts", "bdmv"}
+
+
+def _is_disc(path: Path) -> bool:
+    return any(part.lower() in DISC_DIRS for part in path.parts)
+
+
 def _walk_files(root: Path, exclude: frozenset = frozenset()) -> Iterator[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
+        if _is_disc(Path(dirpath)):
+            dirnames[:] = []
+            continue
+        present = set(filenames)
         dirnames[:] = [
             d for d in sorted(dirnames)
             if not d.startswith(".") and Path(d).suffix.lower() not in BUNDLE_EXTS
@@ -1160,6 +1240,9 @@ def _walk_files(root: Path, exclude: frozenset = frozenset()) -> Iterator[Path]:
                 # here would move a link whose target may live anywhere.
                 log.debug("[skip] %s: symbolic link, not renamed", path)
                 continue
+            if is_downloading(name, present):
+                log.debug("[skip] %s: aria2 is still downloading it", path)
+                continue
             yield path
 
 
@@ -1172,7 +1255,58 @@ def _tag(site: Optional[str], n: Optional[int], width: int) -> str:
     return f" [{' '.join(parts)}]" if parts else ""
 
 
+def _series_kind(ext: str) -> str:
+    """Stills are one series whatever their format: a run leaves the JPEGs
+    that would not shrink beside the new WebPs, and numbering each format on
+    its own gave two different photos "[2]"."""
+    return "still" if ext in STILL_EXTS else ext
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _share_number(a: _Member, b: _Member) -> bool:
+    """One picture in two formats ("x.jpg" and the "x.webp" made from it).
+
+    Without a number, the same name is taken as proof. With one it is not:
+    formats used to be numbered separately, so "x [2].jpg" and "x [2].webp"
+    may be two photos. A conversion copies the original's modification time.
+    """
+    if a.stem.casefold() != b.stem.casefold() or a.ext == b.ext:
+        return False
+    return a.parsed.number is None or abs(_mtime(a.path) - _mtime(b.path)) < 0.01
+
+
 def _assign(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]:
+    """_assign_series, with a picture kept in two formats counted once."""
+    slim: Dict[Tuple, List[_Member]] = {}
+    twins: Dict[int, List[_Member]] = {}
+    for key, members in groups.items():
+        slim[key] = kept = []
+        by_stem: Dict[str, List[_Member]] = {}
+        for m in members:
+            same = by_stem.setdefault(m.stem.casefold(), [])
+            lead = next(
+                (k for k in same
+                 if all(_share_number(m, other) for other in [k, *twins.get(id(k), [])])),
+                None,
+            )
+            if lead is not None:
+                twins.setdefault(id(lead), []).append(m)
+            else:
+                same.append(m)
+                kept.append(m)
+    for member, final_stem in _assign_series(slim):
+        yield member, final_stem
+        for twin in twins.get(id(member), []):
+            yield twin, final_stem
+
+
+def _assign_series(groups: Dict[Tuple, List[_Member]]) -> Iterator[Tuple[_Member, str]]:
     """Yield (member, final_stem): numbering compacted to start at 1, gaps
     closed, zero-padded once the series reaches double digits — except a
     lone numbered file, which keeps its own number."""
@@ -1430,7 +1564,7 @@ def plan_renames(
             raw_folder = path.parent.name
             folder = clean_base(strip_release_tags(raw_folder)) or "media"
             member = _Member(path, stem, ParsedName(folder, None, True, None), folder, ext)
-            key = (path.parent, folder.casefold(), "", ext)
+            key = (path.parent, folder.casefold(), "", _series_kind(ext))
             if ext == ".mov":
                 movs.append(member)
             else:
@@ -1451,8 +1585,9 @@ def plan_renames(
         parsed = parse_stem(own_size or stem, still=ext in STILL_EXTS,
                             keep_token=own_size is not None)
         if parsed.opaque:
-            if path.suffix != ext:  # already standardized: extension case only
-                plans.append(Rename(path, path.with_name(stem + ext)))
+            # Already standardized: only the extension, and characters no
+            # finished name contains ("Title ｜ Part？ [id]", as yt-dlp writes).
+            emit(path, _plain_characters(stem), ext)
             continue
         cleaned = clean_base(parsed.base, still=ext in STILL_EXTS)
         if not cleaned:
@@ -1461,7 +1596,8 @@ def plan_renames(
         if ext == ".mov":
             movs.append(member)  # may mirror a Live Photo still; decided below
         else:
-            key = (path.parent, cleaned.casefold(), (parsed.site or "").casefold(), ext)
+            key = (path.parent, cleaned.casefold(), (parsed.site or "").casefold(),
+                   _series_kind(ext))
             groups.setdefault(key, []).append(member)
 
     _borrow_casing([m for ms in groups.values() for m in ms] + movs)
@@ -1516,6 +1652,7 @@ def plan_folder_renames(root: Path, exclude: Iterable[Path] = ()) -> List[Rename
             and Path(d).suffix.lower() not in BUNDLE_EXTS
             and not (Path(dirpath) / d).is_symlink()
             and not is_excluded(Path(dirpath) / d, excluded)
+            and not _is_disc(Path(dirpath) / d)
         ]
         dirs.extend(Path(dirpath) / d for d in dirnames)
     plans = []

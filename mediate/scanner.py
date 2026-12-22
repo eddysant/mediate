@@ -6,7 +6,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Container, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .exiftool import exiftool_available, run_exiftool
 from .probe import webp_animation_info
@@ -75,6 +75,13 @@ PARTIAL_EXTS = {
 }
 
 
+def is_downloading(name: str, siblings: Container[str]) -> bool:
+    """aria2 writes straight to the final name and keeps "<name>.aria2"
+    beside it until it is done, so that file must be neither converted
+    (it is incomplete) nor renamed (the download could not resume)."""
+    return f"{name}.aria2" in siblings
+
+
 def find_partial_downloads(root: Path, exclude: Iterable[Path] = ()) -> List[Path]:
     """Unfinished downloads under root, in the directories iter_media walks.
 
@@ -121,6 +128,7 @@ def iter_media(root: Path, exclude: Iterable[Path] = ()) -> Iterator[MediaJob]:
                 continue
             kept.append(d)
         dirnames[:] = kept
+        present = set(filenames)
         for name in sorted(filenames):
             if name.startswith("."):
                 continue
@@ -128,6 +136,9 @@ def iter_media(root: Path, exclude: Iterable[Path] = ()) -> Iterator[MediaJob]:
             path = Path(dirpath) / name
             if path.is_symlink():
                 log.warning("[skip] %s: symbolic-link media is outside the safe conversion model", path)
+                continue
+            if is_downloading(name, present):
+                log.info("[skip] %s: aria2 is still downloading it", path)
                 continue
             if ext in PHOTO_EXTS:
                 yield MediaJob(path, "photo")
