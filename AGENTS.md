@@ -473,7 +473,9 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   characters with enough letter/digit flips, so they were bracketed as
   YouTube IDs. A token with `_` or `-` in it is refused when every piece is
   an ordinary word, number or word+number, or any piece is a release label.
-  Measured on 200,000 random IDs, that rejects 0.1% of real ones.
+  CamelCase counts as words when each later part has three letters
+  (`BeachDay-02`). Measured on 200,000 random IDs, that rejects 0.7% of real
+  ones, which then simply stay in the name unbracketed.
 - **Companion files follow the rename but are never disposed of**
   (`COMPANION_EXTS`, `_companion_names`): subtitles and yt-dlp/gallery-dl
   metadata were left under the old name, so players lost them. Kept apart
@@ -483,6 +485,28 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   (`COMPANION_TAIL_RE`): `Show.S01E02.srt` is not `Show.mp4`'s. The video
   wins over a thumbnail with the same stem. For this, every rename goes through
   `emit()`, so random-token and trailing-ID names are covered as well.
+- **Stills are one series across formats** (`_series_kind`): the size guard
+  leaves some JPEGs beside new WebPs, and separate numbering made two
+  photos `[2]`. One picture in two formats must then share a number, and
+  the name alone cannot prove it, because libraries numbered the old way
+  hold unrelated `x [2].jpg` and `x [2].webp`. A numbered pair therefore
+  also needs the same mtime, which every conversion copies (0.01s
+  tolerance: `os.utime` is given floats). An unnumbered pair needs only the name,
+  or `IMG_1234.heic` + `.jpg` would be renumbered. Two files with the same
+  *output* extension (`a.jfif`, `a.jpg`) never share.
+- **`xxx` is a site's ending after one label only** (`_is_domain_ending`):
+  `Jane.Doe.XXX-KTR` was read as a domain, giving
+  `KTR [Site.23.05.01.Jane.Doe.XXX]`. More than one dotted label (`www.`
+  aside), or a resolution as the label, makes it a scene tag.
+- **aria2 writes to the final name** (`is_downloading`): unlike `.part` files
+  the incomplete file looks finished, so both walks skip a file with an
+  `.aria2` sibling. Renaming it would also strand the control file.
+- **Disc folders are not walked by the renamer** (`DISC_DIRS`): players find
+  `VIDEO_TS/VTS_01_1.VOB` by that exact path. Conversion still reads VOBs.
+- **Stand-in characters go even from finished names**: yt-dlp's default
+  `Title ｜ Part？ [id]` ends in a tag, which makes it opaque, so
+  `_plain_characters` runs there as well. It is safe to, being idempotent and
+  touching nothing this tool writes. Skipped in CJK names.
 - **Post captions are cleaned for files only** (`strip_download_junk`, apart
   from `strip_release_tags`): folder names go through the latter, and
   `reddit_pics` was named by a person. A post number followed by a counter
