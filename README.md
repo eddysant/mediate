@@ -167,6 +167,7 @@ entirely. Both respect `--dry-run`.
 ```sh
 mediate ~/Pictures/Library --rename-only --dry-run   # preview
 mediate ~/Pictures/Library --undo-renames            # regret the last batch
+mediate ~/Pictures/Library --repair-marks            # photo-slap marks lost by 0.26.0 or earlier
 
 # review-then-commit: write the plan, edit the JSON, apply it
 mediate ~/Pictures/Library --rename-only --plan-file plan.json
@@ -374,7 +375,25 @@ Quit photo-slap first. While it is open it would write the old names back, so
 mediate stops (exit code 2) if the library has any marks. If you open it during
 a run, files you have marked are skipped and picked up next time.
 
-Renames made by mediate 0.26.0 or earlier did not update the marks.
+Renames and conversions made by mediate 0.26.0 or earlier did not update the
+marks. `--repair-marks` puts them back, going by `conversion.log`:
+
+```bash
+mediate ~/Pictures/Library --repair-marks --dry-run   # look first
+mediate ~/Pictures/Library --repair-marks
+```
+
+- Run it before anything else, and before photo-slap's cleanup of missing
+  files. It relies on when the marks were last saved.
+- Run it on the folder you ran mediate on, or one above it.
+- A mark that could belong to more than one file is listed with `[?]` and left
+  where it is, for you to check. This only happens if photo-slap saved marks
+  after mediate renamed the files.
+- In that case also look over numbered series you had deleted pictures from. If
+  mediate never saw a deleted picture, its marks can't be told from those of
+  the file that took its number.
+- The old marks are kept beside the new ones, in the hidden
+  `.photo-slap.json.before-repair-…`.
 
 ## Config file
 
