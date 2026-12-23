@@ -105,6 +105,8 @@ pipeline.
 - `--reencode-hevc` — convert HEVC MP4s to h264 for non-Apple compatibility,
   accepting the size increase.
 - `--convert-live-photos` — convert Live Photo pairs anyway.
+- `--skip-rejected` — leave out files you marked as rejects in
+  [photo-slap](#with-photo-slap).
 - `--output-format {webp,avif}` — photo output format. Both are lossless; AVIF
   is often *larger* than WebP for photos.
 - `--jpeg-xl` — repack JPEGs as JPEG XL instead. A JPEG is already lossy, so a
@@ -374,6 +376,12 @@ keeps the original, both files get the marks.
 Quit photo-slap first. While it is open it would write the old names back, so
 mediate stops (exit code 2) if the library has any marks. If you open it during
 a run, files you have marked are skipped and picked up next time.
+
+`--skip-rejected` leaves files you marked as rejects unconverted, so no time
+goes into pictures you are about to delete. The run says how many there were,
+and `conversion.log` lists them. They are still renamed with the others, since
+they are part of the same numbered series. Put the flag in the
+[config file](#config-file) to have it on every run.
 
 Renames and conversions made by mediate 0.26.0 or earlier did not update the
 marks. `--repair-marks` puts them back, going by `conversion.log`:

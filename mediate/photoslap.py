@@ -21,7 +21,7 @@ import threading
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Set
 
 from .scanner import BUNDLE_EXTS
 
@@ -289,6 +289,28 @@ class PhotoSlapLibrary:
     def holds(self, path: Path) -> bool:
         """The same for one file, which needs no walk to answer."""
         return self._marks(path.parents).cover(path) and is_open()
+
+    def rejected(self, paths: Iterable[Path]) -> Set[Path]:
+        """Those of `paths` the user marked "reject".
+
+        Where two sidecars disagree about a file, the one in the shallower
+        folder decides, because that is the mark photo-slap itself shows.
+        """
+        culling = {
+            sidecar.directory: sidecar.sections["culling"]
+            for sidecar in self.load().sidecars if sidecar.sections["culling"]
+        }
+        found = set()
+        for path in paths if culling else ():
+            for directory in reversed(path.parents):
+                if directory not in culling:
+                    continue
+                decision = culling[directory].get(self.key(directory, path))
+                if decision in ("keep", "reject"):
+                    if decision == "reject":
+                        found.add(path)
+                    break
+        return found
 
     def converted(self, src: Path, dst: Path) -> None:
         """Give a finished conversion its original's marks."""
