@@ -35,6 +35,7 @@ from .converters import (
 )
 from .disposal import GRAVEYARD, HARD, TRASH, make_disposer
 from .journal import RunJournal
+from .photoslap import PhotoSlapLibrary
 from .progress import CANCELLATION, LIVE_PROGRESS, ConversionCancelled
 from .safety import DiskSpaceReservations, SafetyError
 from .scanner import (
@@ -519,9 +520,32 @@ def setup_logging(log_path: Path, verbose: bool) -> None:
     log.addHandler(file_handler)
 
 
-def recover_pending_transactions(root: Path, dry_run: bool) -> Optional[int]:
+def refuse_while_photo_slap_is_open(library: PhotoSlapLibrary, dry_run: bool) -> Optional[int]:
+    """Stop before renaming or converting files photo-slap holds marks for.
+
+    It would write its own copy of them back, under the old names. Returns an
+    exit code, or None to go on; a dry run changes nothing, so it only warns.
+    """
+    if not library.in_the_way():
+        return None
+    if dry_run:
+        log.warning(
+            "photo-slap is open and has favorites, tags or ratings in this library; "
+            "quit it before the real run"
+        )
+        return None
+    log.error(
+        "photo-slap is open and has favorites, tags or ratings in this library. "
+        "Quit it and run this again: open, it would undo mediate's updates to them"
+    )
+    return 2
+
+
+def recover_pending_transactions(
+    root: Path, dry_run: bool, on_replaced=None
+) -> Optional[int]:
     """Resolve interrupted conversions. Returns an exit code, or None to go on."""
-    recovery = recover_transactions(root, dry_run=dry_run)
+    recovery = recover_transactions(root, dry_run=dry_run, on_replaced=on_replaced)
     for message in recovery.messages:
         level = logging.ERROR if message.startswith("unresolved") else logging.WARNING
         log.log(level, "transaction recovery: %s", message)
@@ -542,12 +566,18 @@ def recover_pending_transactions(root: Path, dry_run: bool) -> Optional[int]:
     return None
 
 
-def run_rename_shortcuts(root: Path, args: argparse.Namespace) -> Optional[int]:
+def run_rename_shortcuts(
+    root: Path, args: argparse.Namespace, library: PhotoSlapLibrary
+) -> Optional[int]:
     """Handle the modes that finish without scanning for media."""
     if args.undo_renames:
         from .renamer import undo_last_batch
 
-        restored = undo_last_batch(root, args.dry_run)
+        marks = library.load()
+        try:
+            restored = undo_last_batch(root, args.dry_run, marks)
+        finally:
+            marks.save()
         log.info("names: %d rename(s) %srestored", restored, "would be " if args.dry_run else "")
         return 0
 
@@ -559,9 +589,13 @@ def run_rename_shortcuts(root: Path, args: argparse.Namespace) -> Optional[int]:
         except (OSError, ValueError, KeyError) as exc:
             print(f"error: cannot load plan {args.apply_plan}: {exc}", file=sys.stderr)
             return 2
-        renamed, skipped, applied = apply_renames(plans, root, args.dry_run)
+        marks = library.load()
+        try:
+            renamed, skipped, applied = apply_renames(plans, root, args.dry_run, marks)
+        finally:
+            marks.save()
         if not args.dry_run:
-            record_batch(root, applied)
+            record_batch(root, applied, marks.saved)
         log.info(
             "plan applied: %d renamed, %d skipped%s",
             renamed, skipped, " (dry run)" if args.dry_run else " (undo with --undo-renames)",
@@ -763,11 +797,14 @@ def main(argv=None) -> int:
     log_path = args.log_file or (root / "conversion.log")
     setup_logging(log_path, args.verbose)
 
-    blocked = recover_pending_transactions(root, args.dry_run)
+    library = PhotoSlapLibrary(root)
+    blocked = refuse_while_photo_slap_is_open(library, args.dry_run)
+    if blocked is None:
+        blocked = recover_pending_transactions(root, args.dry_run, library.recovered)
     if blocked is not None:
         return blocked
 
-    shortcut = run_rename_shortcuts(root, args)
+    shortcut = run_rename_shortcuts(root, args, library)
     if shortcut is not None:
         return shortcut
 
@@ -775,9 +812,10 @@ def main(argv=None) -> int:
     if isinstance(built, int):
         return built
     opts, dispose_label = built
+    opts = replace(opts, on_replaced=library.converted)
 
     if args.rename_only:
-        code = run_rename_phase(root, args)
+        code = run_rename_phase(root, args, library)
         report_partial_downloads(root, args)
         return code
 
@@ -866,7 +904,7 @@ def main(argv=None) -> int:
     if not jobs:
         log.info("nothing to convert")
         save_probe_cache()
-        code = run_rename_phase(root, args) if args.rename else 0
+        code = run_rename_phase(root, args, library) if args.rename else 0
         report_partial_downloads(root, args)
         return code
 
@@ -885,6 +923,12 @@ def main(argv=None) -> int:
     space_reservations = DiskSpaceReservations()
 
     def process_journaled(job):
+        # Opened since the run began. Only the files it has marks for wait.
+        if not args.dry_run and library.holds(job.path):
+            return Outcome(
+                SKIPPED, job.path,
+                "marked in photo-slap, which is open; quit it and run again",
+            )
         journal.mark(job, "running")
         try:
             source_size = job.path.stat().st_size
@@ -954,12 +998,13 @@ def main(argv=None) -> int:
 
     log.info("%s", summarize_run(tally, bytes_saved, args.dry_run, reasons))
     save_probe_cache()
+    rename_code = 0
     if args.rename:
         # Rename runs after conversion so freshly produced .webp/.mp4 files
         # get their names standardized in the same pass.
-        run_rename_phase(root, args)
+        rename_code = run_rename_phase(root, args, library)
     report_partial_downloads(root, args)
-    return 1 if tally[FAILED] else 0
+    return 1 if tally[FAILED] else rename_code
 
 
 # Enough to recognise what stalled without a dead queue filling the screen.
@@ -980,7 +1025,7 @@ def report_partial_downloads(root: Path, args: argparse.Namespace) -> None:
         log.info("  … and %d more", len(partials) - MAX_PARTIALS_SHOWN)
 
 
-def run_rename_phase(root: Path, args: argparse.Namespace) -> int:
+def run_rename_phase(root: Path, args: argparse.Namespace, library: PhotoSlapLibrary) -> int:
     from .renamer import apply_renames, plan_folder_renames, plan_renames, record_batch, write_plan
 
     dry_run = args.dry_run
@@ -1002,12 +1047,21 @@ def run_rename_phase(root: Path, args: argparse.Namespace) -> int:
     if not plans and not folder_plans:
         log.info("names: nothing to rename")
         return 0
-    renamed, skipped, applied = apply_renames(plans, root, dry_run)
-    # Folders move only after every file rename has resolved, so file plan
-    # paths stay valid; the manifest keeps that order for a correct undo.
-    f_renamed, f_skipped, f_applied = apply_renames(folder_plans, root, dry_run)
     if not dry_run:
-        record_batch(root, applied + f_applied)
+        # Asked again: this may follow hours of conversion.
+        blocked = refuse_while_photo_slap_is_open(library, dry_run)
+        if blocked is not None:
+            return blocked
+    marks = library.load()
+    try:
+        renamed, skipped, applied = apply_renames(plans, root, dry_run, marks)
+        # Folders move only after every file rename has resolved, so file plan
+        # paths stay valid; the manifest keeps that order for a correct undo.
+        f_renamed, f_skipped, f_applied = apply_renames(folder_plans, root, dry_run, marks)
+    finally:
+        marks.save()
+    if not dry_run:
+        record_batch(root, applied + f_applied, marks.saved)
     if dry_run:
         log.info("names: %d file(s) and %d folder(s) would be renamed", renamed, f_renamed)
     else:

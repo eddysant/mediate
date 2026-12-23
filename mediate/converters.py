@@ -9,7 +9,7 @@ import subprocess
 import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .disposal import Disposer
 from .macmeta import get_birthtime, set_birthtime
@@ -102,6 +102,8 @@ class Options:
     dispose: Optional[Disposer] = None
     dispose_label: str = "delete original"
     transaction_root: Optional[Path] = None
+    # Told (original, output) once an output is installed.
+    on_replaced: Optional[Callable[[Path, Path], None]] = None
 
 
 def photo_format(path: Path, output_format: str, jpeg_xl: bool = False) -> str:
@@ -752,7 +754,7 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
                     "mtime_ns": source_snapshot.mtime_ns,
                 },
             )
-            disposed = f", {transaction.commit()}"
+            disposed = f", {transaction.commit(on_replaced=opts.on_replaced)}"
         except (OSError, TransactionError) as exc:
             tmp.unlink(missing_ok=True)
             return Outcome(
@@ -766,6 +768,8 @@ def process_job(job: MediaJob, opts: Options) -> Outcome:
         os.utime(final, (src_stat.st_atime, src_stat.st_mtime))
         if src_birthtime is not None:
             set_birthtime(final, src_birthtime)
+        if opts.on_replaced is not None:
+            opts.on_replaced(src, final)
     if new_ext == ".mp4":
         mark_video_healthy(final)
     if keep_source:

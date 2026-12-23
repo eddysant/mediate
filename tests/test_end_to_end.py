@@ -17,6 +17,7 @@ redirected regardless, so neither the developer's Trash nor their probe
 cache is touched.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -206,6 +207,37 @@ class EndToEndRunTests(unittest.TestCase):
         self.assertNothingHalfFinished()
         self.assertTrue(self.log.exists() and self.log.stat().st_size > 0)
         self.assertTrue((self.root / ".mediate-run.json").exists())
+
+    def test_photo_slap_marks_follow_converted_files(self):
+        sidecar = self.root / ".photo-slap.json"
+
+        def marks():
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            return sorted(data["favorites"]), data["ratings"]
+
+        sidecar.write_text(json.dumps({
+            "version": 1,
+            "favorites": ["nested/camcorder.avi", "standard.mp4"],
+            "ratings": {"snapshot.jpg": 5, "nested/already-h264.mkv": 2},
+        }), encoding="utf-8")
+        with patch("mediate.photoslap.is_open", return_value=False):
+            self.assertEqual(self.run_cli("--graveyard", str(self.graveyard)), 0)
+        self.assertEqual(marks(), (
+            ["nested/camcorder.mp4", "standard.mp4"],
+            {"snapshot.webp": 5, "nested/already-h264.mp4": 2},
+        ))
+
+    def test_photo_slap_marks_stay_on_an_original_that_is_kept(self):
+        sidecar = self.root / ".photo-slap.json"
+        sidecar.write_text(json.dumps({
+            "version": 1, "ratings": {"nested/already-h264.mkv": 2},
+        }), encoding="utf-8")
+        with patch("mediate.photoslap.is_open", return_value=False):
+            self.assertEqual(self.run_cli("--keep-originals"), 0)
+        self.assertEqual(
+            json.loads(sidecar.read_text(encoding="utf-8"))["ratings"],
+            {"nested/already-h264.mkv": 2, "nested/already-h264.mp4": 2},
+        )
 
     def test_a_converted_photo_is_pixel_identical_to_its_source(self):
         """Lossless must mean lossless, measured on the pixels themselves.

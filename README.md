@@ -362,6 +362,20 @@ follow their media file so pairings survive. Every applied batch is recorded in 
 at the library root, and `--undo-renames` reverses the most recent batch,
 repeatable batch by batch.
 
+### With photo-slap
+
+[photo-slap](https://github.com/eddysant/photo-slap-modern) keeps your
+favorites, tags, star ratings and keep/reject marks in a hidden
+`.photo-slap.json`, by file name. mediate updates it as it goes, so they follow
+every rename, folder rename, `--undo-renames` and conversion. If a conversion
+keeps the original, both files get the marks.
+
+Quit photo-slap first. While it is open it would write the old names back, so
+mediate stops (exit code 2) if the library has any marks. If you open it during
+a run, files you have marked are skipped and picked up next time.
+
+Renames made by mediate 0.26.0 or earlier did not update the marks.
+
 ## Config file
 
 Default flags live in `~/.config/mediate/config` (or `$MEDIATE_CONFIG`), one
