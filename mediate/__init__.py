@@ -1,3 +1,3 @@
 """mediate — settles your media library's format disputes."""
 
-__version__ = "0.26.0"
+__version__ = "0.27.0"
