@@ -65,6 +65,12 @@ def _name_on_disk(path: Path) -> str:
     return path.name
 
 
+def spelled_on_disk(path: Path) -> Path:
+    """An absolute path, with every folder's name as the disk has it."""
+    names = [_name_on_disk(p) for p in (path, *path.parents) if p != p.parent]
+    return Path(path.anchor, *reversed(names))
+
+
 class _Sidecar:
     """One `.photo-slap.json`."""
 
@@ -148,12 +154,12 @@ class Marks:
 
     def __init__(self, library: "PhotoSlapLibrary", sidecars: Iterable[_Sidecar]) -> None:
         self._library = library
-        self._sidecars = list(sidecars)
+        self.sidecars = list(sidecars)
         self.saved = True
 
     def cover(self, path: Path) -> bool:
         """Whether the user marked this file, or anything in this folder."""
-        for sidecar in self._sidecars:
+        for sidecar in self.sidecars:
             if path == sidecar.directory or path in sidecar.directory.parents:
                 if any(sidecar.sections.values()):
                     return True
@@ -177,7 +183,7 @@ class Marks:
             return
         same_file = _folded(str(src)) == _folded(str(dst))
         moved = []
-        for sidecar in self._sidecars:
+        for sidecar in self.sidecars:
             if src == sidecar.directory or src in sidecar.directory.parents:
                 # The sidecar is inside the renamed folder and went with it.
                 # Its keys are relative to itself, so they still hold.
@@ -192,7 +198,7 @@ class Marks:
                 sidecar.changed = True
                 moved.append((sidecar, name, key[len(old):], value))
         if replace and not same_file:
-            for sidecar in self._sidecars:
+            for sidecar in self.sidecars:
                 new = self._library.key(sidecar.directory, dst)
                 for name, key in sidecar.keys_at(new) if new is not None else ():
                     del sidecar.sections[name][key]
@@ -209,11 +215,11 @@ class Marks:
         unless a hand-edited plan moved the file out from under it."""
         if self._library.key(sidecar.directory, dst) is not None:
             return sidecar
-        around = [s for s in self._sidecars if s.directory in dst.parents]
+        around = [s for s in self.sidecars if s.directory in dst.parents]
         return max(around, key=lambda s: len(s.directory.parts), default=sidecar)
 
     def save(self) -> None:
-        for sidecar in self._sidecars:
+        for sidecar in self.sidecars:
             if not sidecar.changed:
                 continue
             try:

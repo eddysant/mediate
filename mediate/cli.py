@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
-from . import __version__
+from . import __version__, photoslap
 from .capabilities import check_media_capabilities
 from .ffmpegcmd import (
     DEFAULT_ENCODE_PRESET,
@@ -413,6 +413,13 @@ def parse_args(argv=None) -> argparse.Namespace:
         ".mediate-renames.json, then exit",
     )
     renaming.add_argument(
+        "--repair-marks",
+        action="store_true",
+        help="move photo-slap's favorites, tags, ratings and keep/reject marks back "
+        "to files that mediate 0.26.0 or earlier renamed or converted, going by "
+        "conversion.log, then exit; run it before anything else",
+    )
+    renaming.add_argument(
         "--plan-file",
         type=Path,
         default=None,
@@ -456,6 +463,8 @@ def parse_args(argv=None) -> argparse.Namespace:
         # Without --allow-larger a larger output is discarded, so there is
         # never a larger conversion to dispose of an original for.
         parser.error("--dispose-larger only has an effect with --allow-larger")
+    if args.repair_marks and (args.undo_renames or args.apply_plan):
+        parser.error("--repair-marks cannot be combined with another rename mode")
     return args
 
 
@@ -539,6 +548,32 @@ def refuse_while_photo_slap_is_open(library: PhotoSlapLibrary, dry_run: bool) ->
         "Quit it and run this again: open, it would undo mediate's updates to them"
     )
     return 2
+
+
+def run_mark_repair(root: Path, log_path: Path, dry_run: bool) -> int:
+    """`--repair-marks`: see markrepair.py."""
+    from .markrepair import repair_marks
+
+    # Asked without looking for marks in this library first: the ones to be
+    # repaired may be under a name that no longer leads here.
+    if photoslap.is_open():
+        if not dry_run:
+            log.error("photo-slap is open and would undo the repair. Quit it and run this again")
+            return 2
+        log.warning("photo-slap is open; quit it before the real run")
+    report = repair_marks(root, log_path, dry_run)
+    if not report.sidecars:
+        log.info("marks: photo-slap has none for this folder")
+        return 0
+    log.info(
+        "marks: %d %s, %d to check by hand, %d of files that are gone%s",
+        report.moved,
+        "would move" if dry_run else "moved",
+        report.doubtful,
+        report.gone + report.removed,
+        " (dry run)" if dry_run else "",
+    )
+    return 1 if report.failed else 0
 
 
 def recover_pending_transactions(
@@ -796,6 +831,11 @@ def main(argv=None) -> int:
 
     log_path = args.log_file or (root / "conversion.log")
     setup_logging(log_path, args.verbose)
+
+    if args.repair_marks:
+        # Before crash recovery, which may rewrite the marks: the repair
+        # goes by the date they were last saved.
+        return run_mark_repair(root, log_path, args.dry_run)
 
     library = PhotoSlapLibrary(root)
     blocked = refuse_while_photo_slap_is_open(library, args.dry_run)

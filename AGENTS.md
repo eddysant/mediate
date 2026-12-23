@@ -35,6 +35,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | `macmeta.py` | ctypes `setattrlist(2)` to copy the original's birthtime (Finder "date created") onto outputs |
 | `exiftool.py` | pool of up to 4 persistent `exiftool -stay_open` daemons behind `run_exiftool(args)` (assigned via `threading.local` so a slot dies with its thread, atexit-stopped, one-shot fallback); all exiftool queries go through it |
 | `photoslap.py` | rewrites the paths in photo-slap's `.photo-slap.json` after every rename, undo, conversion and recovery; refuses to start on a marked library while that app is open |
+| `markrepair.py` | `--repair-marks`: replays `conversion.log` and the rename manifest over marks that 0.26.0 or earlier left under old names |
 | `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup (casing kept as typed), per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
 
 ## The safety pipeline (order matters)
@@ -703,6 +704,46 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   - A sidecar that is not version 1, or does not parse, is left byte for byte.
     Unknown fields are written back. A failed write is an error in the log and
     never a failed rename or conversion.
+- **`--repair-marks` trusts a mark by the date it was saved** (`markrepair.py`).
+  `conversion.log` is append-only and has named every rename, undo and
+  conversion in the same words since 0.3.0, so **the wording of `[ren]`,
+  `[ok]` and `[fix]` lines is now a file format**; the tests write those lines
+  out literally to catch a change. What was logged after the sidecar's mtime
+  certainly happened to the marked file and is replayed, reused names
+  included. Before it, a name is followed only if one file ever had it: a mark
+  under a reused name may be a leftover or may be new, and is reported.
+  - It therefore runs before crash recovery, which can rewrite the sidecar and
+    lose that date, and its backup is copied with the date so that a repair
+    still works if it is put back.
+  - An earlier owner that has since been deleted counts as doubt, not as
+    absent. Leaving it out would call the other owner certain.
+  - File order in a log beats its timestamps, which go back in autumn and on
+    flights west. Comparing them with the mtime can still be off by that much.
+  - A settled rename can never claim a mark. The repair keeps the marks of
+    files that are gone, and a second run once gave those to other files that
+    had used the same names.
+  - The manifest supplies what a log cannot: deleted logs, target folders of
+    hand-edited plans, and `marks_followed`, which clears 0.27.0's renames of
+    doubt.
+  - A name taken twice without being given up in between had an owner that
+    was deleted, which is doubt as well. A picture deleted before mediate ever
+    logged its name leaves no such trace: if photo-slap saved after another
+    file got that name, the old marks look like that file's own. Nothing
+    recorded tells them apart.
+  - Two different ratings that lead to one file are both kept, under their own
+    names. The only marks that leave the file are those whose name is another
+    file's now, and the backup has them.
+  - A folder's own rename says nothing about a file that had already left the
+    name. Counting it raised a false doubt for every file a `--rename-folders`
+    run had renamed.
+  - `[marks] repaired` in the log settles everything before it, so a reused
+    name is reported once. That is not the same as `marks_followed`: marks an
+    earlier repair left to the user must not be removed by the next one.
+  - Written against a fuzzer that ran the real renamer over random histories of
+    renames, conversions, deletions, undos and saves, which found most of the
+    rules above. Over the last 7,800 of them, half with nothing saved after the
+    runs, the only unreported marks on a wrong picture were of the kind
+    nothing recorded can tell apart.
 - **Rename manifest**: every applied batch (files then folders, in execution
   order) is appended to `.mediate-renames.json` at the root; undo replays it
   reversed, so folder renames undo before the files inside them. Folder
