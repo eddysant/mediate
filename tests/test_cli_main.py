@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 from mediate import __version__, cli
 from mediate.converters import Options, Outcome, SKIPPED, classify_job
+from mediate.photoslap import PhotoSlapLibrary
 
 
 def run_main(argv):
@@ -664,7 +665,7 @@ class ExtractedSeamTests(MainTestCase):
         from mediate.cli import run_rename_shortcuts
 
         args = cli.parse_args([str(self.root)])
-        self.assertIsNone(run_rename_shortcuts(self.root, args))
+        self.assertIsNone(run_rename_shortcuts(self.root, args, PhotoSlapLibrary(self.root)))
 
 
 class PythonFloorTests(unittest.TestCase):

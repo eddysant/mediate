@@ -260,7 +260,11 @@ class ReplacementTransaction:
             self.temporary.unlink(missing_ok=True)
         self._cleanup()
 
-    def commit(self, checkpoint: Optional[Callable[[str], None]] = None) -> str:
+    def commit(
+        self,
+        checkpoint: Optional[Callable[[str], None]] = None,
+        on_replaced: Optional[Callable[[Path, Path], None]] = None,
+    ) -> str:
         checkpoint = checkpoint or (lambda _state: None)
         if not _matches(self.source, self.data["source_identity"]):
             self._cleanup()
@@ -298,6 +302,10 @@ class ReplacementTransaction:
         # installed, and recovery finishes whatever is left on the next run.
         try:
             self._save("original_disposed")
+            # Before the manifest goes, so an interruption here is finished
+            # by recovery, which makes the same call.
+            if on_replaced is not None:
+                on_replaced(self.source, self.final)
             sidecars = self._dispose_sidecars()
             self._cleanup()
         except OSError:
@@ -358,7 +366,11 @@ def _preserve_conflict(transaction: ReplacementTransaction, path: Path) -> Path:
     return candidate
 
 
-def recover_transactions(root: Path, dry_run: bool = False) -> RecoveryReport:
+def recover_transactions(
+    root: Path,
+    dry_run: bool = False,
+    on_replaced: Optional[Callable[[Path, Path], None]] = None,
+) -> RecoveryReport:
     """Roll back interrupted installs or finish disposal after a safe install."""
     report = RecoveryReport()
     requested_root = root.resolve()
@@ -389,6 +401,8 @@ def recover_transactions(root: Path, dry_run: bool = False) -> RecoveryReport:
                         raise TransactionError("recorded transaction has no recoverable disposal policy")
                     transaction.disposer(backup, source)
                 transaction._save("original_disposed")
+                if on_replaced is not None:
+                    on_replaced(source, final)
                 transaction._dispose_sidecars()
                 transaction._cleanup()
                 report.completed += 1

@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .exiftool import run_exiftool
+from .photoslap import Marks
 from .scanner import (
     BUNDLE_EXTS, GIF_EXTS, HEIC_EXTS, MP4_EXTS, PARTIAL_EXTS, PHOTO_EXTS, VIDEO_EXTS,
     is_downloading, is_excluded,
@@ -1666,13 +1667,18 @@ def plan_folder_renames(root: Path, exclude: Iterable[Path] = ()) -> List[Rename
     return plans
 
 
-def apply_renames(plans: List[Rename], root: Path, dry_run: bool) -> Tuple[int, int, List[Rename]]:
+def apply_renames(
+    plans: List[Rename], root: Path, dry_run: bool, marks: Optional[Marks] = None
+) -> Tuple[int, int, List[Rename]]:
     """Execute the plan without ever overwriting. Returns
     (renamed, skipped, applied-in-order) — the applied list feeds the manifest.
 
     Renames whose target is currently occupied by another file that is itself
     about to move (e.g. closing a numbering gap) wait for that move; anything
-    still blocked when no progress can be made is skipped and logged."""
+    still blocked when no progress can be made is skipped and logged.
+
+    `marks` are photo-slap's, told of each rename as it happens: closing a
+    gap reuses names, so only the order they happened in tells whose is whose."""
     renamed = skipped = 0
     applied: List[Rename] = []
     if dry_run:
@@ -1724,6 +1730,8 @@ def apply_renames(plans: List[Rename], root: Path, dry_run: bool) -> Tuple[int, 
                 log.info("[ren]  %s -> %s", p.src.relative_to(root), p.dst.name)
                 renamed += 1
                 applied.append(p)
+                if marks is not None:
+                    marks.move(p.src, p.dst)
             sources.discard(p.src)
             progress = True
         if not progress:
@@ -1787,7 +1795,7 @@ def _write_manifest(path: Path, data: dict) -> None:
         raise
 
 
-def record_batch(root: Path, applied: List[Rename]) -> None:
+def record_batch(root: Path, applied: List[Rename], marks_followed: bool = False) -> None:
     if not applied:
         return
     path = _manifest_path(root)
@@ -1803,11 +1811,14 @@ def record_batch(root: Path, applied: List[Rename]) -> None:
             {"from": str(p.src.relative_to(root)), "to": str(p.dst.relative_to(root))}
             for p in applied
         ],
+        # Undoing a batch whose tags never moved must not move them either:
+        # they still use the old names, and are right again once it is undone.
+        "marks_followed": marks_followed,
     })
     _write_manifest(path, data)
 
 
-def undo_last_batch(root: Path, dry_run: bool) -> int:
+def undo_last_batch(root: Path, dry_run: bool, marks: Optional[Marks] = None) -> int:
     """Reverse the most recent rename batch. Returns count of restores."""
     path = _manifest_path(root)
     if not path.exists():
@@ -1826,6 +1837,8 @@ def undo_last_batch(root: Path, dry_run: bool) -> int:
     log.info("undoing rename batch from %s (%d rename(s))", batch.get("time"), len(batch["renames"]))
     restored = 0
     failed = 0
+    if not batch.get("marks_followed"):
+        marks = None
     for entry in reversed(batch["renames"]):
         original = root / entry["from"]
         current = root / entry["to"]
@@ -1855,6 +1868,8 @@ def undo_last_batch(root: Path, dry_run: bool) -> int:
             failed += 1
             continue
         log.info("[ren]  %s -> %s (restored)", entry["to"], original.name)
+        if marks is not None:
+            marks.move(current, original)
         restored += 1
     if not dry_run:
         if failed:

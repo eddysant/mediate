@@ -34,6 +34,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 | `disposal.py` | serializable Trash (the file's own volume's `.Trashes`, else `~/.Trash`) / graveyard / hard-delete policy; `_same_volume` is a seam so tests can exercise the external-drive branch |
 | `macmeta.py` | ctypes `setattrlist(2)` to copy the original's birthtime (Finder "date created") onto outputs |
 | `exiftool.py` | pool of up to 4 persistent `exiftool -stay_open` daemons behind `run_exiftool(args)` (assigned via `threading.local` so a slot dies with its thread, atexit-stopped, one-shot fallback); all exiftool queries go through it |
+| `photoslap.py` | rewrites the paths in photo-slap's `.photo-slap.json` after every rename, undo, conversion and recovery; refuses to start on a marked library while that app is open |
 | `renamer.py` | `--rename`/`--rename-only` phase: stem parsing (paren/bracket/dash numbers, copy markers, `[site N]` tags, websites), cleanup (casing kept as typed), per-(dir, base, site, ext) series renumbering compacted to 1 with gap-closing and zero-padding, GUID/random-token→folder-name, `--date-prefix`, `--rename-folders`, manifest + `--undo-renames`, never-overwrite apply loop |
 
 ## The safety pipeline (order matters)
@@ -673,6 +674,35 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   file was which. It is stable on re-runs (`[5]` parses back to 5), and
   a plain twin (`Events.mp4` beside `Events-5.mp4`) still makes a series
   of two numbered as before.
+- **photo-slap's marks are moved in the order the renames happened**
+  (`Marks.move`, called from inside `apply_renames`): favorites, tags,
+  ratings and keep/reject live in `.photo-slap.json`, keyed by path relative
+  to its folder. Closing a gap reuses names (`[3]→[2]`), so a before/after
+  table is not enough. A mark already stored under the *new* name belonged to
+  a file that has since gone, and is dropped even when the arriving file has
+  none of its own, or a deleted picture's five stars land on its neighbour.
+  A change of case only is the exception: that is the same file.
+  - Sidecars **above** the root count too: `~/Pictures` opened in photo-slap
+    holds the marks for `mediate ~/Pictures/2023`. Those keys pass through the
+    root's own name, so it is read from the disk (`_name_on_disk`), because
+    `~/pictures` opens the same folder and `resolve()` keeps the typed case.
+  - A sidecar *inside* a renamed folder moves with it and its keys, relative
+    to itself, still hold.
+  - photo-slap holds the marks in memory and writes the whole file back, so a
+    run on a marked library is refused while it is open (`pgrep -x`, which its
+    helper processes do not match). Conversions re-read the file every time
+    instead of holding it for hours, and a marked file whose turn comes with
+    the app open is skipped. An app opened *during* one file's encode is the
+    gap that is left.
+  - The transaction calls `on_replaced` after disposal and **before** its
+    manifest goes, so a crash there is finished by recovery. Recovery cannot
+    know whether the marks had moved already, so it never drops any.
+  - `marks_followed` in the rename manifest: a batch from before this existed
+    left the marks under the old names, which undoing it makes right again, so
+    undo must not touch them.
+  - A sidecar that is not version 1, or does not parse, is left byte for byte.
+    Unknown fields are written back. A failed write is an error in the log and
+    never a failed rename or conversion.
 - **Rename manifest**: every applied batch (files then folders, in execution
   order) is appended to `.mediate-renames.json` at the root; undo replays it
   reversed, so folder renames undo before the files inside them. Folder
