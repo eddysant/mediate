@@ -704,6 +704,13 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   - A sidecar that is not version 1, or does not parse, is left byte for byte.
     Unknown fields are written back. A failed write is an error in the log and
     never a failed rename or conversion.
+- **`--skip-rejected` drops rejects before anything is probed, but a Live
+  Photo still sees them** (`PhotoSlapLibrary.rejected`):
+  taken off the job list, a rejected still would leave its `.mov` looking
+  unpaired and it would be converted, so `plan_jobs` gets them as `left_out`
+  for the pairing check alone. Where two sidecars disagree the shallower one
+  decides, as in photo-slap's `mergeSidecars`. Renaming ignores the flag: a
+  reject holds a number in its series until it is deleted.
 - **`--repair-marks` trusts a mark by the date it was saved** (`markrepair.py`).
   `conversion.log` is append-only and has named every rename, undo and
   conversion in the same words since 0.3.0, so **the wording of `[ren]`,

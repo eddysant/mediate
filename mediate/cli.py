@@ -265,6 +265,12 @@ def parse_args(argv=None) -> argparse.Namespace:
         "Live Photo pairing in Apple Photos)",
     )
     selection.add_argument(
+        "--skip-rejected",
+        action="store_true",
+        help="do not convert files marked as rejects in photo-slap (renaming "
+        "still applies to them)",
+    )
+    selection.add_argument(
         "--output-format",
         choices=["webp", "avif"],
         default="webp",
@@ -678,7 +684,8 @@ def _claim_key(path: Path) -> str:
 
 
 def plan_jobs(
-    jobs, output_format: str, convert_live_photos: bool, jpeg_xl: bool = False
+    jobs, output_format: str, convert_live_photos: bool, jpeg_xl: bool = False,
+    left_out=(),
 ):
     """Resolve every skip and output name that must be settled before the pool.
 
@@ -688,9 +695,14 @@ def plan_jobs(
        pass process_job's own final.exists() check and the second rename
        would clobber the first *after both originals were disposed*.
 
+    `left_out` holds jobs that will not run but are still on disk: a video
+    whose still is one of them is half of a Live Photo all the same.
+
     Returns (runnable jobs, planned skip outcomes).
     """
-    companions = {} if convert_live_photos else find_live_photo_companions(jobs)
+    companions = (
+        {} if convert_live_photos else find_live_photo_companions([*jobs, *left_out])
+    )
     # Both halves are protected: converting either breaks the
     # ContentIdentifier link Apple Photos uses to reunite them.
     protected = {}
@@ -869,6 +881,13 @@ def main(argv=None) -> int:
 
     load_probe_cache()
     recognized = list(iter_media(root, exclude=_excluded_dirs(args)))
+    # Before every other filter, so that no time goes into probing or, with
+    # --validate-existing, decoding a file the user means to throw away.
+    rejected_jobs = []
+    if args.skip_rejected:
+        rejected = library.rejected(job.path for job in recognized)
+        rejected_jobs = [job for job in recognized if job.path in rejected]
+        recognized = [job for job in recognized if job.path not in rejected]
     recognized, previously_converted = _filter_completed_conversions(
         recognized, completed_conversion_output
     )
@@ -928,6 +947,10 @@ def main(argv=None) -> int:
     log.info("scanning %s%s: %d candidate file(s), log: %s", root, run_mode, len(jobs), log_path)
     if standardized_count:
         log.info("already standardized: %d MP4 file(s)", standardized_count)
+    if rejected_jobs:
+        log.info("rejected in photo-slap, not converted: %d file(s)", len(rejected_jobs))
+        for job in rejected_jobs:
+            log.debug("  %s", job.path.relative_to(root))
     if previously_converted:
         log.info(
             "already converted with originals retained: %d unchanged source file(s)",
@@ -953,6 +976,7 @@ def main(argv=None) -> int:
         output_format=args.output_format,
         convert_live_photos=args.convert_live_photos,
         jpeg_xl=args.jpeg_xl,
+        left_out=rejected_jobs,
     )
 
     journal = RunJournal(root, enabled=not args.dry_run)

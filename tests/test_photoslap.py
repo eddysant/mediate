@@ -418,5 +418,87 @@ class ConversionTests(PhotoSlapTestCase):
         self.assertEqual(self.marks()["ratings"], {"a.png": 5})
 
 
+class SkipRejectedTests(PhotoSlapTestCase):
+    def converted(self, *argv, root=None):
+        """The files a run with these flags would work on, and what it said."""
+        seen = []
+
+        def process(job, _opts):
+            seen.append(job.path.relative_to(self.root).as_posix())
+            return Outcome(CONVERTED, job.path, "")
+
+        with patch("mediate.cli.process_job", side_effect=process), \
+                patch("mediate.cli.check_media_capabilities") as tools:
+            tools.return_value.errors = tools.return_value.warnings = []
+            tools.return_value.versions = {}
+            code, out = self.run_main(*argv, root=root)
+        self.assertEqual(code, 0, out)
+        return sorted(seen), out
+
+    def test_only_rejects_are_left_out_and_only_when_asked(self):
+        self.touch("a.png", "b.png", "sub/c.png", "sub/d.png")
+        self.mark(
+            culling={"a.png": "reject", "b.png": "keep", "sub/c.png": "reject"},
+            ratings={"sub/d.png": 1},
+        )
+        seen, out = self.converted("--skip-rejected")
+        self.assertEqual(seen, ["b.png", "sub/d.png"])
+        self.assertIn("rejected in photo-slap, not converted: 2 file(s)", out)
+        self.assertIn("  sub/c.png", (self.root / "conversion.log").read_text())
+        self.assertEqual(self.converted()[0], ["a.png", "b.png", "sub/c.png", "sub/d.png"])
+
+    def test_without_rejects_nothing_is_said(self):
+        self.touch("a.png")
+        seen, out = self.converted("--skip-rejected")
+        self.assertEqual(seen, ["a.png"])
+        self.assertNotIn("rejected", out)
+
+    def test_a_library_of_rejects_leaves_nothing_to_convert(self):
+        self.touch("a.png")
+        self.mark(culling={"a.png": "reject"})
+        seen, out = self.converted("--skip-rejected")
+        self.assertEqual(seen, [])
+        self.assertIn("not converted: 1 file(s)", out)
+        self.assertIn("nothing to convert", out)
+
+    def test_marks_kept_above_the_library_count(self):
+        self.touch("a.png", "b.png")
+        self.mark(folder=self.top, culling={"library/a.png": "reject", "b.png": "reject"})
+        self.assertEqual(self.converted("--skip-rejected")[0], ["b.png"])
+
+    def test_the_shallower_folder_decides_as_it_does_in_photo_slap(self):
+        self.touch("sub/a.png", "sub/b.png", "sub/c.png")
+        self.mark(culling={"sub/a.png": "keep", "sub/b.png": "reject", "sub/c.png": "?"})
+        self.mark(folder=self.root / "sub", culling={
+            "a.png": "reject", "b.png": "keep", "c.png": "reject",
+        })
+        self.assertEqual(self.converted("--skip-rejected")[0], ["sub/a.png"])
+
+    def test_a_video_is_not_converted_because_its_live_photo_still_was_rejected(self):
+        self.touch("IMG_1.jpg", "IMG_1.mov", "clip.mov")
+        self.mark(culling={"IMG_1.jpg": "reject"})
+        with patch("mediate.scanner.exiftool_available", return_value=False):
+            seen, out = self.converted("--skip-rejected")
+            self.assertEqual(seen, ["clip.mov"])
+            self.assertIn("Live Photo video of IMG_1.jpg", out)
+            self.assertEqual(
+                self.converted("--skip-rejected", "--convert-live-photos")[0],
+                ["IMG_1.mov", "clip.mov"],
+            )
+
+    def test_rejected_mp4s_are_not_probed(self):
+        self.touch("a.mp4")
+        self.mark(culling={"a.mp4": "reject"})
+        with patch("mediate.probe.mp4_status", side_effect=AssertionError("probed")):
+            self.assertEqual(self.converted("--skip-rejected", "--validate-existing")[0], [])
+
+    def test_rejects_are_still_renamed_and_stay_rejects(self):
+        self.touch("Misty_Vale (1).png", "Misty_Vale (2).png")
+        self.mark(culling={"Misty_Vale (1).png": "reject"})
+        seen, _ = self.converted("--skip-rejected", "--rename")
+        self.assertEqual(seen, ["Misty_Vale (2).png"])
+        self.assertEqual(self.marks()["culling"], {"Misty Vale [1].png": "reject"})
+
+
 if __name__ == "__main__":
     unittest.main()
