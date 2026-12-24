@@ -15,28 +15,27 @@ on:
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS only, because mediate is: it refuses to run elsewhere, since
-        # AVFoundation, sips, setattrlist and the macOS Trash layout are what
-        # make deleting an original safe.
-        os: [macos-latest]
-        # 3.11 is the floor declared in pyproject.toml; test it so the floor
-        # stays honest. It was 3.10 until that went EOL in October 2026;
-        # 3.11 follows in October 2027. "3.x" is whatever CPython is newest and stable, so the
-        # top of the range moves on its own instead of going stale. Watch the
-        # floor's end-of-life: setup-python stops publishing a version's
-        # builds some releases after it goes EOL, and the failure lands
-        # *inside* setup-python, leaving the matrix green with the test step
-        # merely skipped. 3.9 failed exactly that way on Linux.
-        python-version: ["3.11", "3.x"]
-    runs-on: ${{ matrix.os }}
+    # macOS only, because mediate is: it refuses to run elsewhere, since
+    # AVFoundation, sips, setattrlist and the macOS Trash layout are what
+    # make deleting an original safe.
+    #
+    # One job for both Pythons, not a matrix: GitHub's Mac runners are often
+    # all taken, and each extra job is another chance of not getting one.
+    runs-on: macos-latest
+    # `verdict` decides whether the run failed. A job that waits 15 minutes
+    # for a runner is cancelled, and that alone must not fail the run.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
+      # 3.11 is the floor declared in pyproject.toml; test it so the floor
+      # stays honest. It was 3.10 until that went EOL in October 2026;
+      # 3.11 follows in October 2027. Watch the floor's end-of-life:
+      # setup-python stops publishing a version's builds some releases after
+      # it goes EOL, and the failure lands *inside* setup-python. 3.9 failed
+      # exactly that way on Linux.
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
       - name: Install media tools
         env:
           HOMEBREW_NO_REQUIRE_TAP_TRUST: 1
@@ -59,24 +58,94 @@ jobs:
           # Record what this run actually tested against: on a scheduled run
           # that changed nothing in the repository, a new tool version is the
           # first suspect.
-          python --version
           ffmpeg -hide_banner -version | head -1
           cwebp -version
           avifenc --version | head -1
           exiftool -ver
           cjxl --version | head -1
-      - name: Run unit tests
+      # `verdict` looks for these two steps by the start of their names.
+      - name: Run unit tests (3.11)
         env:
           MEDIATE_CONFIG: /nonexistent
-        run: python -m unittest discover tests -v
+        run: |
+          python --version
+          python -m unittest discover tests -v
+      # "3.x" is whatever CPython is newest and stable, so the top of the
+      # range moves on its own instead of going stale. Runs even if 3.11
+      # failed, to show whether both did.
+      - uses: actions/setup-python@v7
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.x"
+      - name: Run unit tests (3.x)
+        if: ${{ !cancelled() }}
+        env:
+          MEDIATE_CONFIG: /nonexistent
+        run: |
+          python --version
+          python -m unittest discover tests -v
+
+  # Fails the run unless both test steps passed, with one exception: a job no
+  # Mac runner ever picked up has no steps at all, and says nothing about the
+  # code. That is a warning, unless this run was due to publish a release (a
+  # tag, or a version on main that has none yet): nothing untested may ship,
+  # and a release that did not happen should be heard about.
+  verdict:
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.verdict.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tell a failed test from a missing runner
+        id: verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The job record can trail the job itself by a moment.
+          for _ in 1 2 3 4 5 6; do
+            job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+              --jq '.jobs[] | select(.name == "test")')
+            [ "$(jq -r .status <<<"$job")" = completed ] && break
+            sleep 5
+          done
+          steps=$(jq '.steps | length' <<<"$job")
+          passed=$(jq '[.steps[] | select((.name | startswith("Run unit tests")) and .conclusion == "success")] | length' <<<"$job")
+          status=$(jq -r .status <<<"$job")
+          echo "status=$status steps=$steps passed=$passed"
+          if [ "$passed" = 2 ]; then
+            echo "Both test steps passed."
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          releasing=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            releasing=true
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            version=$(python3 -c 'import mediate; print(mediate.__version__)')
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1 || releasing=true
+          fi
+          if [ "$status" = completed ] && [ "$steps" = 0 ] && [ "$releasing" = false ]; then
+            echo "::warning::NOT TESTED: GitHub had no free Mac runner. Re-run all jobs to test this commit."
+          elif [ "$status" = completed ] && [ "$steps" = 0 ]; then
+            echo "::error::NOT RELEASED: GitHub had no free Mac runner to test this version. Re-run all jobs."
+            exit 1
+          else
+            echo "::error::The tests did not pass; see the test job."
+            exit 1
+          fi
 
   # Releases on a pushed v* tag, or on a push to main whose packaged version
   # has no tag yet — so merging a version bump is the whole release, and it
   # can be cut from a session that may only push a branch. The tag is then
   # created by `gh release create --target`, from GitHub's side.
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: test
+    if: needs.verdict.outputs.tested == 'true' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: verdict
     runs-on: ubuntu-latest
     permissions:
       contents: write

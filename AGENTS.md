@@ -913,7 +913,11 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   Tests must set `MEDIATE_CONFIG=/nonexistent` to stay hermetic.
 - **CI** (`.github/workflows/ci.yml`): unit tests on macos x Python
   3.11 (the `requires-python` floor) and the newest stable `3.x` for every
-  push/PR, plus weekly. The floor follows CPython's own support window: it
+  push/PR, plus weekly, both in **one** job because Mac runners are scarce.
+  The `verdict` job decides whether a run fails: a test job that never got a
+  runner (cancelled after 15 minutes, zero steps) is a "NOT TESTED" warning
+  on a green run, not a failure, unless the run was due to publish a release.
+  `release` needs its `tested` output, so nothing untested ships. The floor follows CPython's own support window: it
   moved 3.10 → 3.11 when 3.10 went EOL in October 2026, and 3.11's own EOL
   is October 2027 — raise it then, before the runners drop it. Ubuntu was
   dropped when mediate became macOS-only — it had been the only thing
@@ -957,7 +961,7 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
   and users get new releases via `brew upgrade` with no mediate release in
   between, so CI also runs on a **weekly schedule** and logs each tool's
   version; a red scheduled run on an unchanged repo means a tool changed
-  under us. CPython's top end is `"3.x"` in the matrix rather than a number,
+  under us. CPython's top end is `"3.x"` in the workflow rather than a number,
   so it cannot go stale; the floor stays an explicit number because
   `requires-python` is a promise to users and moves only on purpose.
 - **Homebrew tap** (`eddysant/homebrew-tap`, sibling checkout at
