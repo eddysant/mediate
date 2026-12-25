@@ -914,10 +914,14 @@ everything is subprocess calls to `cwebp`/`ffmpeg`/`ffprobe` (+ `sips` on macOS)
 - **CI** (`.github/workflows/ci.yml`): unit tests on macos x Python
   3.11 (the `requires-python` floor) and the newest stable `3.x` for every
   push/PR, plus weekly, both in **one** job because Mac runners are scarce.
-  The `verdict` job decides whether a run fails: a test job that never got a
-  runner (cancelled after 15 minutes, zero steps) is a "NOT TESTED" warning
-  on a green run, not a failure, unless the run was due to publish a release.
-  `release` needs its `tested` output, so nothing untested ships. The floor follows CPython's own support window: it
+  GitHub cancels a job that has waited 15 minutes for a Mac, and that marks
+  the whole run as failed **even under `continue-on-error`**, which a first
+  attempt at this relied on. So `test`, on Linux, starts the workflow a second
+  time with only the `mac` job in it (`.github/scripts/ci-mac.sh`), passes or
+  fails as that did, and cancels it itself after 13 minutes without a Mac. That
+  is a "NOT TESTED" warning on a green run, not a failure, unless the run was
+  due to publish a release. **A cancelled `mac` on a pull request is that: read
+  `test`.** `release` needs its `tested` output, so nothing untested ships. The floor follows CPython's own support window: it
   moved 3.10 → 3.11 when 3.10 went EOL in October 2026, and 3.11's own EOL
   is October 2027 — raise it then, before the runners drop it. Ubuntu was
   dropped when mediate became macOS-only — it had been the only thing
