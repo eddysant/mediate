@@ -391,7 +391,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     renaming.add_argument(
         "--rename",
         action="store_true",
-        help="after converting, standardize file names: cleanup + title case, "
+        help="after converting, standardize file names: cleanup with "
+        "casing kept as typed, "
         "'(N)' -> '[N]' with gaps closed and zero-padding, GUID names replaced "
         "by the folder name + [guid]",
     )
