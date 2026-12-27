@@ -9,21 +9,24 @@ Rules, in order of application per file:
 - "Copy of X" / "X - copy" / "X copy 2" markers are folded into numbering.
 - Trailing numbering is parsed from "(N)", "[N]", "[site N]" or a
   dash-separated "-N" ("Wren Tally - 2", "Tilly-Marsh-001"). A bare
-  space-number ("Terminator 2") is NOT numbering. Dash-numbers require a
+  space-number ("Terminator 2") is NOT numbering, except on a still image
+  ("rosie 2"), where photo sets are named that way. Dash-numbers require a
   non-digit before the dash so dates ("2023-01-05") survive.
 - A website token in the stem ("Nova-Quinn-Example.com-4") moves into the
   bracket tag: "Nova Quinn [Example.com 1]".
 - Survivors are renumbered per (directory, base, site, extension) series,
   all still formats counting as one extension:
-  always compacted to start at 1, gaps closed, zero-padded to two digits
-  once the series reaches double digits, re-emitted as " [N]"/" [site N]".
+  compacted to start at 1 (a series of one keeps its number), gaps closed,
+  zero-padded to the width of the largest, re-emitted as " [N]"/" [site N]".
   When two or more *unnumbered* files clean to the same base they would all
   target one path, so all but one are pulled into the same series; whichever
   already carries the final name keeps it, so re-runs do not churn.
 - The base gets cleaned: NFC-normalized, underscores/dots to spaces, dashes
   to spaces when a letter is adjacent (digit-dash-digit survives: dates),
-  whitespace collapsed, lowercase words title-cased (small words like
-  "of"/"van" stay lower unless leading). Camera counters (IMG_1234,
+  whitespace collapsed. Casing is kept as typed, except that a small word
+  in Title Case ("Of") is lowered unless leading, and a still image named
+  without any capital is capitalised as a person's name; a video takes such
+  casing from a still beside it. Camera counters (IMG_1234,
   PXL_20230101_123456) and screenshot/WhatsApp names are left verbatim.
 - Extensions are lowercased. Stems ending in an unrecognized "[...]" tag
   (e.g. a previously emitted GUID tag) are left alone: idempotence.
